@@ -20079,6 +20079,10 @@ var ACDLEditor = (() => {
   ]);
   function tokenize(stream, state) {
     if (stream.eatSpace()) return null;
+    if (stream.match(/^#msg(?![\p{L}\p{N}_])/iu)) {
+      state.afterDot = false;
+      return "atom";
+    }
     if (stream.match("//") || stream.match("#")) {
       stream.skipToEnd();
       state.afterDot = false;
@@ -20175,6 +20179,8 @@ var ACDLEditor = (() => {
     // identifiers / context paths
     { tag: tags.meta, color: "#8250df" },
     // range ...
+    { tag: tags.atom, color: "#f97316", fontWeight: "bold" },
+    // #msg (current message number)
     { tag: tags.bracket, color: "#0a58ce" },
     { tag: tags.punctuation, color: "#000000" }
   ]);
@@ -20952,6 +20958,7 @@ var ACDLEditor = (() => {
         return this.readLineComment(2);
       }
       if (ch === "#") {
+        if (this.atMsgRef()) return this.readMsgRef();
         return this.readLineComment(1);
       }
       if (ch === "/" && this.peekNext() === "*") {
@@ -21008,6 +21015,23 @@ var ACDLEditor = (() => {
       throw this.error(`Unexpected character '${ch}' (U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")})`);
     }
     /* ───────────── token readers ───────────── */
+    /**
+     * Whether the `#` at the current position starts `#msg` rather than a
+     * comment: the word `msg` in any casing, followed by something that cannot
+     * continue an identifier. `#msgs` and `# msg` are still comments.
+     */
+    atMsgRef() {
+      const word = this.input.slice(this.pos + 1, this.pos + 4);
+      if (word.toLowerCase() !== "msg") return false;
+      const after = this.input[this.pos + 4];
+      return after === void 0 || !this.isIdentPart(after);
+    }
+    /** The `#msg` token, normalised to lower case. */
+    readMsgRef() {
+      const startCol = this.col;
+      for (let i = 0; i < 4; i++) this.advance();
+      return { type: "MSG", value: "#msg", line: this.line, col: startCol };
+    }
     /**
      * A `//` or `#` comment, running to end of line. `openerLength` is how many
      * characters introduce it.
@@ -21308,6 +21332,9 @@ var ACDLEditor = (() => {
   function nameRef(params) {
     return { ...params, kind: "name-ref" };
   }
+  function msgRef() {
+    return { kind: "msg-ref" };
+  }
   function listComprehension(params) {
     return { ...params, kind: "list-comprehension" };
   }
@@ -21341,6 +21368,12 @@ var ACDLEditor = (() => {
       __publicField(this, "lastConsumedLine", 0);
       /** Marks without an explicit number are numbered in source order. */
       __publicField(this, "markCounter", 0);
+      /**
+       * How many message bodies enclose the current position. `#msg` is only
+       * meaningful where there is a current message: inside a role message, an
+       * `N:` message, or a StrFrag body (which only ever expands inside one).
+       */
+      __publicField(this, "roleDepth", 0);
       const scanner = new Scanner(input);
       let token;
       do {
@@ -21369,6 +21402,12 @@ var ACDLEditor = (() => {
     skipComments() {
       while (this.peek() && this.peek().type === "COMMENT") this.consume("COMMENT");
     }
+    /** Consume any run of comment tokens at the current position, keeping their text. */
+    collectComments() {
+      const out = [];
+      while (this.peek() && this.peek().type === "COMMENT") out.push(this.consume("COMMENT").value);
+      return out;
+    }
     /**
      * Consumes a token of a specific type and/or value.
      * Since Token.value is (string | null), we use type assertions for IDENT values.
@@ -21380,6 +21419,9 @@ var ACDLEditor = (() => {
       }
       if (value && tok.value !== value) {
         throw new Error(`[${tok.line}:${tok.col}] Expected value "${value}", got "${tok.value}"`);
+      }
+      if (tok.type === "MSG" && this.roleDepth === 0) {
+        throw new Error(`[${tok.line}:${tok.col}] #msg is the number of the current message, so it can only appear inside a role message (S:, U:, A:, T:)`);
       }
       this.pos++;
       this.lastConsumedLine = tok.line;
@@ -21393,6 +21435,15 @@ var ACDLEditor = (() => {
         return true;
       }
       return false;
+    }
+    /** Run `body` with the current position counted as inside a message. */
+    insideMessage(body) {
+      this.roleDepth++;
+      try {
+        return body();
+      } finally {
+        this.roleDepth--;
+      }
     }
     /**
      * The role the token at `offset` introduces, or undefined if it introduces
@@ -21539,11 +21590,13 @@ var ACDLEditor = (() => {
       const openLine = this.peek().line;
       this.consume("SYMBOL", "{");
       const body = [];
-      while (!this.atBlockEnd()) {
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
-        body.push(this.parseRoleBuildingBlock());
-      }
+      this.insideMessage(() => {
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(this.parseRoleBuildingBlock());
+        }
+      });
       this.consumeBlockClose(openLine, `StrFrag "${name2}"`);
       console.log("parsed StrFrag definition");
       return strFragDef({ name: name2, params, body });
@@ -21646,19 +21699,21 @@ var ACDLEditor = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, "N message");
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, "N message");
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return noneMessage({ body });
     }
     /**
@@ -21774,19 +21829,21 @@ var ACDLEditor = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, `${role} message`);
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, `${role} message`);
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return roleMessage({ role, body });
     }
     /* ───────────────── Grammar Rules (Inside Role) ───────────────── */
@@ -21814,6 +21871,7 @@ var ACDLEditor = (() => {
         }
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) in single-line role syntax`);
     }
     /**
@@ -21851,7 +21909,15 @@ var ACDLEditor = (() => {
         return this.parseEndBlock();
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) inside role. Expected a context variable, template, function, control flow, Name, Frag, or a comment.`);
+    }
+    /**
+     * `#msg` is a value, not content: it stands in for a number wherever an
+     * argument or index does, and has nothing to say on a line of its own.
+     */
+    bareMsgError(tok) {
+      return new Error(`[${tok.line}:${tok.col}] #msg must be used as an argument or an index, e.g. sys.history[#msg] or SUMMARY(#msg), not on its own`);
     }
     /* ───────────────── Name Definitions ───────────────── */
     /**
@@ -22071,6 +22137,10 @@ var ACDLEditor = (() => {
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
       }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
+      }
       if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
       }
@@ -22149,6 +22219,10 @@ var ACDLEditor = (() => {
       const tok = this.peek();
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
+      }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
       }
       if (tok.type === "KEYWORD" && ["sys", "env", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
@@ -22310,9 +22384,11 @@ var ACDLEditor = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -22328,6 +22404,7 @@ var ACDLEditor = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -22340,6 +22417,7 @@ var ACDLEditor = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -22348,7 +22426,9 @@ var ACDLEditor = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     /**
@@ -22413,9 +22493,11 @@ var ACDLEditor = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -22431,6 +22513,7 @@ var ACDLEditor = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -22443,6 +22526,7 @@ var ACDLEditor = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -22451,7 +22535,9 @@ var ACDLEditor = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.
@@ -22463,9 +22549,16 @@ var ACDLEditor = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -22479,7 +22572,7 @@ var ACDLEditor = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockOutsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockOutsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -22491,7 +22584,7 @@ var ACDLEditor = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockOutsideRole({ body });
+          defaultCase = defaultCaseBlockOutsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -22511,9 +22604,16 @@ var ACDLEditor = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -22527,7 +22627,7 @@ var ACDLEditor = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockInsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockInsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -22539,7 +22639,7 @@ var ACDLEditor = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockInsideRole({ body });
+          defaultCase = defaultCaseBlockInsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -22834,6 +22934,7 @@ var ACDLDiff = (() => {
         return this.readLineComment(2);
       }
       if (ch === "#") {
+        if (this.atMsgRef()) return this.readMsgRef();
         return this.readLineComment(1);
       }
       if (ch === "/" && this.peekNext() === "*") {
@@ -22890,6 +22991,23 @@ var ACDLDiff = (() => {
       throw this.error(`Unexpected character '${ch}' (U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")})`);
     }
     /* ───────────── token readers ───────────── */
+    /**
+     * Whether the `#` at the current position starts `#msg` rather than a
+     * comment: the word `msg` in any casing, followed by something that cannot
+     * continue an identifier. `#msgs` and `# msg` are still comments.
+     */
+    atMsgRef() {
+      const word = this.input.slice(this.pos + 1, this.pos + 4);
+      if (word.toLowerCase() !== "msg") return false;
+      const after = this.input[this.pos + 4];
+      return after === void 0 || !this.isIdentPart(after);
+    }
+    /** The `#msg` token, normalised to lower case. */
+    readMsgRef() {
+      const startCol = this.col;
+      for (let i = 0; i < 4; i++) this.advance();
+      return { type: "MSG", value: "#msg", line: this.line, col: startCol };
+    }
     /**
      * A `//` or `#` comment, running to end of line. `openerLength` is how many
      * characters introduce it.
@@ -23190,6 +23308,9 @@ var ACDLDiff = (() => {
   function nameRef(params) {
     return { ...params, kind: "name-ref" };
   }
+  function msgRef() {
+    return { kind: "msg-ref" };
+  }
   function listComprehension(params) {
     return { ...params, kind: "list-comprehension" };
   }
@@ -23223,6 +23344,12 @@ var ACDLDiff = (() => {
       __publicField(this, "lastConsumedLine", 0);
       /** Marks without an explicit number are numbered in source order. */
       __publicField(this, "markCounter", 0);
+      /**
+       * How many message bodies enclose the current position. `#msg` is only
+       * meaningful where there is a current message: inside a role message, an
+       * `N:` message, or a StrFrag body (which only ever expands inside one).
+       */
+      __publicField(this, "roleDepth", 0);
       const scanner = new Scanner(input);
       let token;
       do {
@@ -23251,6 +23378,12 @@ var ACDLDiff = (() => {
     skipComments() {
       while (this.peek() && this.peek().type === "COMMENT") this.consume("COMMENT");
     }
+    /** Consume any run of comment tokens at the current position, keeping their text. */
+    collectComments() {
+      const out = [];
+      while (this.peek() && this.peek().type === "COMMENT") out.push(this.consume("COMMENT").value);
+      return out;
+    }
     /**
      * Consumes a token of a specific type and/or value.
      * Since Token.value is (string | null), we use type assertions for IDENT values.
@@ -23262,6 +23395,9 @@ var ACDLDiff = (() => {
       }
       if (value && tok.value !== value) {
         throw new Error(`[${tok.line}:${tok.col}] Expected value "${value}", got "${tok.value}"`);
+      }
+      if (tok.type === "MSG" && this.roleDepth === 0) {
+        throw new Error(`[${tok.line}:${tok.col}] #msg is the number of the current message, so it can only appear inside a role message (S:, U:, A:, T:)`);
       }
       this.pos++;
       this.lastConsumedLine = tok.line;
@@ -23275,6 +23411,15 @@ var ACDLDiff = (() => {
         return true;
       }
       return false;
+    }
+    /** Run `body` with the current position counted as inside a message. */
+    insideMessage(body) {
+      this.roleDepth++;
+      try {
+        return body();
+      } finally {
+        this.roleDepth--;
+      }
     }
     /**
      * The role the token at `offset` introduces, or undefined if it introduces
@@ -23421,11 +23566,13 @@ var ACDLDiff = (() => {
       const openLine = this.peek().line;
       this.consume("SYMBOL", "{");
       const body = [];
-      while (!this.atBlockEnd()) {
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
-        body.push(this.parseRoleBuildingBlock());
-      }
+      this.insideMessage(() => {
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(this.parseRoleBuildingBlock());
+        }
+      });
       this.consumeBlockClose(openLine, `StrFrag "${name}"`);
       console.log("parsed StrFrag definition");
       return strFragDef({ name, params, body });
@@ -23528,19 +23675,21 @@ var ACDLDiff = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, "N message");
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, "N message");
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return noneMessage({ body });
     }
     /**
@@ -23656,19 +23805,21 @@ var ACDLDiff = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, `${role} message`);
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, `${role} message`);
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return roleMessage({ role, body });
     }
     /* ───────────────── Grammar Rules (Inside Role) ───────────────── */
@@ -23696,6 +23847,7 @@ var ACDLDiff = (() => {
         }
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) in single-line role syntax`);
     }
     /**
@@ -23733,7 +23885,15 @@ var ACDLDiff = (() => {
         return this.parseEndBlock();
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) inside role. Expected a context variable, template, function, control flow, Name, Frag, or a comment.`);
+    }
+    /**
+     * `#msg` is a value, not content: it stands in for a number wherever an
+     * argument or index does, and has nothing to say on a line of its own.
+     */
+    bareMsgError(tok) {
+      return new Error(`[${tok.line}:${tok.col}] #msg must be used as an argument or an index, e.g. sys.history[#msg] or SUMMARY(#msg), not on its own`);
     }
     /* ───────────────── Name Definitions ───────────────── */
     /**
@@ -23953,6 +24113,10 @@ var ACDLDiff = (() => {
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
       }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
+      }
       if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
       }
@@ -24031,6 +24195,10 @@ var ACDLDiff = (() => {
       const tok = this.peek();
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
+      }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
       }
       if (tok.type === "KEYWORD" && ["sys", "env", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
@@ -24192,9 +24360,11 @@ var ACDLDiff = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -24210,6 +24380,7 @@ var ACDLDiff = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -24222,6 +24393,7 @@ var ACDLDiff = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -24230,7 +24402,9 @@ var ACDLDiff = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     /**
@@ -24295,9 +24469,11 @@ var ACDLDiff = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -24313,6 +24489,7 @@ var ACDLDiff = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -24325,6 +24502,7 @@ var ACDLDiff = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -24333,7 +24511,9 @@ var ACDLDiff = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.
@@ -24345,9 +24525,16 @@ var ACDLDiff = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -24361,7 +24548,7 @@ var ACDLDiff = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockOutsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockOutsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -24373,7 +24560,7 @@ var ACDLDiff = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockOutsideRole({ body });
+          defaultCase = defaultCaseBlockOutsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -24393,9 +24580,16 @@ var ACDLDiff = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -24409,7 +24603,7 @@ var ACDLDiff = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockInsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockInsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -24421,7 +24615,7 @@ var ACDLDiff = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockInsideRole({ body });
+          defaultCase = defaultCaseBlockInsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -24813,6 +25007,8 @@ ${summary}
         return `${ser(n.left)}${n.operator.join("")}${ser(n.right)}`;
       case "name-ref":
         return `$${n.name}${serIndices(n.indices)}${serPathChain(n.path)}`;
+      case "msg-ref":
+        return "#msg";
       case "name-def":
         return `name ${n.name} := ${ser(n.value)}`;
       case "function":

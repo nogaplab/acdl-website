@@ -62,12 +62,17 @@
   /* Functions - purple */
   --accent-function: #9333ea;
   --accent-function-bg: #faf5ff;
+  /* Fragments - orange */
+  --accent-frag: #ea580c;
+  --accent-frag-bg: #fff7ed;
   /* Context variables - teal */
   --accent-context: #0da66b;
   --accent-context-bg: #e0ffdd;
   /* Variables (all indexes, iterables) - light blue */
   --accent-variable: #0969da;
   --accent-variable-bg: rgba(9, 105, 218, 0.12);
+  /* The current message number (#msg, shown as #current_message) - orange */
+  --accent-msg: #f97316;
 
   /* Legacy aliases for backwards compatibility */
   --accent-index: var(--accent-variable);
@@ -464,6 +469,12 @@ body {
   color: var(--accent-variable);
 }
 
+/* Bare indices inside [...] of a context var in an expression */
+.expr-context-var .expr-index {
+  color: var(--accent-variable);
+  font-weight: 600;
+}
+
 .other-index {
   display: inline-flex;
   align-items: center;
@@ -668,6 +679,16 @@ body {
   font-size: 9px;
 }
 
+/* Case values are plain values: draw the whole match in blue */
+.case-match,
+.case-match .expr-ident,
+.case-match .expr-number,
+.case-match .expr-keyword,
+.case-match .expr-symbol,
+.case-match .expr-string {
+  color: var(--accent-variable);
+}
+
 /* Range expressions */
 .range-expr {
   display: inline;
@@ -758,6 +779,11 @@ body {
   font-size: 7px;
 }
 
+/* A comment sitting just above a Case / Default / ElseIf / Else header */
+.branch-comment {
+  margin: 3px 0 0 8px;
+}
+
 /* Name definitions: Name $varname := expr */
 .name-def {
   display: flex;
@@ -793,6 +819,32 @@ body {
 }
 
 /* ======================================================
+   CURRENT MESSAGE NUMBER (#msg → #current_message)
+   Orange wherever it appears: as an argument, inside an
+   index, or in a captured condition. The nested selectors
+   outrank the colour a context var or index gives its
+   children.
+   ====================================================== */
+
+.msg-ref,
+.context-var .msg-ref,
+.context-var .segment .msg-ref,
+.context-var-env .segment .msg-ref,
+.time-index .msg-ref,
+.other-index .msg-ref,
+.expr-context-var .msg-ref,
+.condition-expr .msg-ref,
+.loop-iterable .msg-ref,
+.switch-expr .msg-ref,
+.case-match .msg-ref {
+  color: var(--accent-msg);
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ======================================================
    FRAGMENT DEFINITIONS AND INVOCATIONS
    ====================================================== */
 
@@ -805,7 +857,7 @@ body {
   letter-spacing: 0.3px;
 }
 
-/* Fragment type badge [SF] or [RF] - subtle gray pill */
+/* Fragment type badge [StrFrag] or [RolesFrag] - subtle gray pill */
 .frag-badge {
   display: inline-block;
   background: #e5e7eb;
@@ -861,19 +913,19 @@ body {
   font-weight: 700;
 }
 
-/* Fragment invocation wrapper - contains keyword + purple bubble */
+/* Fragment invocation wrapper - contains keyword + orange bubble */
 .frag-invocation-wrapper {
   display: inline;
 }
 
-/* Fragment invocation - the purple bubble (like func-block) */
+/* Fragment invocation - the orange bubble (shaped like func-block) */
 .frag-invocation {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  background: var(--accent-function-bg);
-  border: 1px solid var(--accent-function);
-  color: var(--accent-function);
+  background: var(--accent-frag-bg);
+  border: 1px solid var(--accent-frag);
+  color: var(--accent-frag);
   padding: 2px 5px;
   border-radius: 3px;
   font-family: 'JetBrains Mono', 'SF Mono', monospace;
@@ -888,7 +940,14 @@ body {
 
 .frag-invocation .frag-name {
   font-weight: 600;
-  color: var(--accent-function);
+  color: var(--accent-frag);
+}
+
+/* Indices keep their blue inside the fragment bubble */
+.frag-invocation .time-index,
+.frag-invocation .other-index,
+.frag-invocation .at-symbol {
+  color: var(--accent-variable);
 }
 
 .frag-invocation .frag-args-wrapper {
@@ -1472,7 +1531,6 @@ body {
   </style>
 
   <!-- Export libraries -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     /* Layout overrides for the app shell */
@@ -1819,17 +1877,6 @@ body {
       font-size: 15px;
     }
 
-    /* Collapsible support */
-    .collapsed > .block-children,
-    .collapsed > .role-body-block,
-    .collapsed > .loop-child,
-    .collapsed > .role-loop-child,
-    .collapsed > .switch-child,
-    .collapsed > .role-switch-child,
-    .collapsed > .role-condition-child {
-      display: none !important;
-    }
-
     /* Prevent text selection while dragging */
     body.resizing {
       user-select: none;
@@ -2138,9 +2185,6 @@ body {
           </button>
         </div>
       </div>
-      <div id="overflow-warning" class="overflow-warning">
-        Content does not fit within the chosen width and is therefore cropped. Increase width to fit the content in the visualization.
-      </div>
       <main id="output" class="compact">
         <div class="info-msg">
           Select an example prompt from the dropdown or enter ACDL code, then click "Render Visualization"
@@ -2201,11 +2245,20 @@ var ACDL = (() => {
   // src/_standalone_entry.ts
   var standalone_entry_exports = {};
   __export(standalone_entry_exports, {
+    BLOCKS_CSS: () => BLOCKS_CSS,
+    DEFAULT_WRAP_WIDTH: () => DEFAULT_WRAP_WIDTH,
     Parser: () => Parser,
     Scanner: () => Scanner,
+    clampWrapWidth: () => clampWrapWidth,
+    escapeHtml: () => escapeHtml2,
+    listRenderableBlocks: () => listRenderableBlocks,
+    pageFontFaceCss: () => pageFontFaceCss,
+    renderBlockSvg: () => renderBlockSvg,
+    renderBlocksHtml: () => renderBlocksHtml,
     renderPrompt: () => renderPrompt,
     renderPrompts: () => renderPrompts,
-    renderPromptsSvg: () => renderPromptsSvg
+    renderPromptsSvg: () => renderPromptsSvg,
+    svgSize: () => svgSize
   });
 
   // src/scanner.ts
@@ -2337,6 +2390,7 @@ var ACDL = (() => {
         return this.readLineComment(2);
       }
       if (ch === "#") {
+        if (this.atMsgRef()) return this.readMsgRef();
         return this.readLineComment(1);
       }
       if (ch === "/" && this.peekNext() === "*") {
@@ -2393,6 +2447,23 @@ var ACDL = (() => {
       throw this.error(`Unexpected character '${ch}' (U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")})`);
     }
     /* ───────────── token readers ───────────── */
+    /**
+     * Whether the `#` at the current position starts `#msg` rather than a
+     * comment: the word `msg` in any casing, followed by something that cannot
+     * continue an identifier. `#msgs` and `# msg` are still comments.
+     */
+    atMsgRef() {
+      const word = this.input.slice(this.pos + 1, this.pos + 4);
+      if (word.toLowerCase() !== "msg") return false;
+      const after = this.input[this.pos + 4];
+      return after === void 0 || !this.isIdentPart(after);
+    }
+    /** The `#msg` token, normalised to lower case. */
+    readMsgRef() {
+      const startCol = this.col;
+      for (let i = 0; i < 4; i++) this.advance();
+      return { type: "MSG", value: "#msg", line: this.line, col: startCol };
+    }
     /**
      * A `//` or `#` comment, running to end of line. `openerLength` is how many
      * characters introduce it.
@@ -2693,6 +2764,9 @@ var ACDL = (() => {
   function nameRef(params) {
     return { ...params, kind: "name-ref" };
   }
+  function msgRef() {
+    return { kind: "msg-ref" };
+  }
   function listComprehension(params) {
     return { ...params, kind: "list-comprehension" };
   }
@@ -2726,6 +2800,12 @@ var ACDL = (() => {
       __publicField(this, "lastConsumedLine", 0);
       /** Marks without an explicit number are numbered in source order. */
       __publicField(this, "markCounter", 0);
+      /**
+       * How many message bodies enclose the current position. `#msg` is only
+       * meaningful where there is a current message: inside a role message, an
+       * `N:` message, or a StrFrag body (which only ever expands inside one).
+       */
+      __publicField(this, "roleDepth", 0);
       const scanner = new Scanner(input);
       let token;
       do {
@@ -2754,6 +2834,12 @@ var ACDL = (() => {
     skipComments() {
       while (this.peek() && this.peek().type === "COMMENT") this.consume("COMMENT");
     }
+    /** Consume any run of comment tokens at the current position, keeping their text. */
+    collectComments() {
+      const out = [];
+      while (this.peek() && this.peek().type === "COMMENT") out.push(this.consume("COMMENT").value);
+      return out;
+    }
     /**
      * Consumes a token of a specific type and/or value.
      * Since Token.value is (string | null), we use type assertions for IDENT values.
@@ -2765,6 +2851,9 @@ var ACDL = (() => {
       }
       if (value && tok.value !== value) {
         throw new Error(`[${tok.line}:${tok.col}] Expected value "${value}", got "${tok.value}"`);
+      }
+      if (tok.type === "MSG" && this.roleDepth === 0) {
+        throw new Error(`[${tok.line}:${tok.col}] #msg is the number of the current message, so it can only appear inside a role message (S:, U:, A:, T:)`);
       }
       this.pos++;
       this.lastConsumedLine = tok.line;
@@ -2778,6 +2867,15 @@ var ACDL = (() => {
         return true;
       }
       return false;
+    }
+    /** Run `body` with the current position counted as inside a message. */
+    insideMessage(body) {
+      this.roleDepth++;
+      try {
+        return body();
+      } finally {
+        this.roleDepth--;
+      }
     }
     /**
      * The role the token at `offset` introduces, or undefined if it introduces
@@ -2924,11 +3022,13 @@ var ACDL = (() => {
       const openLine = this.peek().line;
       this.consume("SYMBOL", "{");
       const body = [];
-      while (!this.atBlockEnd()) {
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
-        body.push(this.parseRoleBuildingBlock());
-      }
+      this.insideMessage(() => {
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(this.parseRoleBuildingBlock());
+        }
+      });
       this.consumeBlockClose(openLine, `StrFrag "${name}"`);
       console.log("parsed StrFrag definition");
       return strFragDef({ name, params, body });
@@ -3031,19 +3131,21 @@ var ACDL = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, "N message");
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, "N message");
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return noneMessage({ body });
     }
     /**
@@ -3159,19 +3261,21 @@ var ACDL = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, `${role} message`);
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, `${role} message`);
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return roleMessage({ role, body });
     }
     /* ───────────────── Grammar Rules (Inside Role) ───────────────── */
@@ -3199,6 +3303,7 @@ var ACDL = (() => {
         }
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) in single-line role syntax`);
     }
     /**
@@ -3236,7 +3341,15 @@ var ACDL = (() => {
         return this.parseEndBlock();
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) inside role. Expected a context variable, template, function, control flow, Name, Frag, or a comment.`);
+    }
+    /**
+     * `#msg` is a value, not content: it stands in for a number wherever an
+     * argument or index does, and has nothing to say on a line of its own.
+     */
+    bareMsgError(tok) {
+      return new Error(`[${tok.line}:${tok.col}] #msg must be used as an argument or an index, e.g. sys.history[#msg] or SUMMARY(#msg), not on its own`);
     }
     /* ───────────────── Name Definitions ───────────────── */
     /**
@@ -3456,6 +3569,10 @@ var ACDL = (() => {
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
       }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
+      }
       if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
       }
@@ -3534,6 +3651,10 @@ var ACDL = (() => {
       const tok = this.peek();
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
+      }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
       }
       if (tok.type === "KEYWORD" && ["sys", "env", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
@@ -3695,9 +3816,11 @@ var ACDL = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -3713,6 +3836,7 @@ var ACDL = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -3725,6 +3849,7 @@ var ACDL = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -3733,7 +3858,9 @@ var ACDL = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     /**
@@ -3798,9 +3925,11 @@ var ACDL = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -3816,6 +3945,7 @@ var ACDL = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -3828,6 +3958,7 @@ var ACDL = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -3836,7 +3967,9 @@ var ACDL = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.
@@ -3848,9 +3981,16 @@ var ACDL = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -3864,7 +4004,7 @@ var ACDL = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockOutsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockOutsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -3876,7 +4016,7 @@ var ACDL = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockOutsideRole({ body });
+          defaultCase = defaultCaseBlockOutsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -3896,9 +4036,16 @@ var ACDL = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -3912,7 +4059,7 @@ var ACDL = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockInsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockInsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -3924,7 +4071,7 @@ var ACDL = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockInsideRole({ body });
+          defaultCase = defaultCaseBlockInsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -3978,7 +4125,14 @@ var ACDL = (() => {
   ]));
   var Parser = _Parser;
 
+  // src/types.ts
+  var MSG_SOURCE = "#msg";
+  var MSG_DISPLAY = "#current_message";
+
   // src/renderPrompt.ts
+  function renderMsgRef() {
+    return `<span class="msg-ref">${escapeHtml(MSG_DISPLAY)}</span>`;
+  }
   function wrapBlock(cls, headerHtml, bodyHtml) {
     return `
 <div class="${cls}">
@@ -4033,7 +4187,7 @@ var ACDL = (() => {
     };
     while (i < tokens.length) {
       const tok = tokens[i];
-      if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value) && i + 1 < tokens.length && tokens[i + 1].type === "SYMBOL" && tokens[i + 1].value === ".") {
+      if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value) && i + 1 < tokens.length && tokens[i + 1].type === "SYMBOL" && (tokens[i + 1].value === "." || tokens[i + 1].value === "[")) {
         const contextVarTokens = [tok.value];
         i++;
         let parenDepth = 0;
@@ -4131,8 +4285,14 @@ var ACDL = (() => {
               continue;
             }
           }
+          if (t.type === "MSG") {
+            contextVarTokens.push(renderMsgRef());
+            i++;
+            continue;
+          }
           if (parenDepth > 0 || bracketDepth > 0) {
-            contextVarTokens.push(escapeHtml(t.value));
+            const text = escapeHtml(t.value);
+            contextVarTokens.push(bracketDepth > 0 && parenDepth === 0 ? `<span class="expr-index">${text}</span>` : text);
             i++;
             continue;
           }
@@ -4258,6 +4418,21 @@ var ACDL = (() => {
           continue;
         }
       }
+      if (tok.type === "IDENT" && tok.value !== "min" && tok.value !== "max" && i + 1 < tokens.length && tokens[i + 1].value === "(") {
+        const funcName = escapeHtml(tok.value);
+        i += 2;
+        const argTokens = [];
+        let depth = 1;
+        while (i < tokens.length && depth > 0) {
+          const t = tokens[i];
+          if (t.value === "(") depth++;
+          if (t.value === ")") depth--;
+          if (depth > 0) argTokens.push(t);
+          i++;
+        }
+        pushContent(`<span class="func-block"><span class="func-name">${funcName}</span><span class="func-parens">(</span><span class="func-args-wrapper">${renderExpressionTokens(argTokens)}</span><span class="func-parens">)</span></span>`);
+        continue;
+      }
       if (tok.type === "SYMBOL" && tok.value === "$" && i + 1 < tokens.length) {
         const nextTok = tokens[i + 1];
         if (nextTok.type === "IDENT") {
@@ -4302,6 +4477,9 @@ var ACDL = (() => {
         case "STRING":
           pushContent(`<span class="expr-string">"${escaped}"</span>`);
           break;
+        case "MSG":
+          pushContent(renderMsgRef());
+          break;
         default:
           pushContent(escaped);
       }
@@ -4344,6 +4522,8 @@ var ACDL = (() => {
         return `<span class="arithmetic-expr">${left}<span class="arith-op">${escapeHtml(ops)}</span>${right}</span>`;
       case "name-ref":
         return `<span class="name-ref">${escapeHtml(value.name)}</span>`;
+      case "msg-ref":
+        return renderMsgRef();
     }
   }
   function renderIndexValue(index) {
@@ -4403,6 +4583,10 @@ var ACDL = (() => {
   }
   function renderCommentBlock(block) {
     return `<div class="comment-block">// ${escapeHtml(block.text)}</div>`;
+  }
+  function renderBranchComments(comments) {
+    if (!comments || comments.length === 0) return "";
+    return comments.map((text) => `<div class="comment-block branch-comment">// ${escapeHtml(text)}</div>`).join("\n");
   }
   function renderNameDef(block) {
     const varName = escapeHtml(block.name);
@@ -4568,6 +4752,8 @@ var ACDL = (() => {
         return renderNameRef(arg);
       case "str-frag-invocation":
         return renderStrFragInvocation(arg);
+      case "msg-ref":
+        return renderMsgRef();
     }
   }
   function renderTemplateBlock(block) {
@@ -4640,12 +4826,12 @@ var ACDL = (() => {
   }
   function renderSwitchOutsideRole(block) {
     const exprHtml = `<span class="switch-expr">${renderExpressionTokens(block.expression)}</span>`;
-    const header = `<span class="keyword">Switch</span>(${exprHtml}):`;
+    const header = `<span class="keyword">Switch</span> ${exprHtml}:`;
     const casesHtml = block.cases.map((c) => {
       const bodyHtml = c.body.map(
         (child) => `<div class="switch-child">${renderTopLevelBlock(child)}</div>`
       ).join("\n");
-      return wrapBlock(
+      return renderBranchComments(c.comments) + wrapBlock(
         "switch-case",
         `<span class="keyword">Case</span> <span class="case-match">${renderExpressionTokens(c.match)}</span>:`,
         bodyHtml
@@ -4655,7 +4841,7 @@ var ACDL = (() => {
       const bodyHtml = block.defaultCase.body.map(
         (child) => `<div class="switch-child">${renderTopLevelBlock(child)}</div>`
       ).join("\n");
-      return wrapBlock(
+      return renderBranchComments(block.defaultCase.comments) + wrapBlock(
         "switch-default",
         `<span class="keyword">Default</span>:`,
         bodyHtml
@@ -4669,12 +4855,12 @@ var ACDL = (() => {
   }
   function renderSwitchInsideRole(block) {
     const exprHtml = `<span class="switch-expr">${renderExpressionTokens(block.expression)}</span>`;
-    const header = `<span class="keyword">Switch</span>(${exprHtml}):`;
+    const header = `<span class="keyword">Switch</span> ${exprHtml}:`;
     const casesHtml = block.cases.map((c) => {
       const bodyHtml = c.body.map(
         (child) => `<div class="role-switch-child">${renderRoleBuildingBlock(child)}</div>`
       ).join("\n");
-      return wrapBlock(
+      return renderBranchComments(c.comments) + wrapBlock(
         "switch-case",
         `<span class="keyword">Case</span> <span class="case-match">${renderExpressionTokens(c.match)}</span>:`,
         bodyHtml
@@ -4684,7 +4870,7 @@ var ACDL = (() => {
       const bodyHtml = block.defaultCase.body.map(
         (child) => `<div class="role-switch-child">${renderRoleBuildingBlock(child)}</div>`
       ).join("\n");
-      return wrapBlock(
+      return renderBranchComments(block.defaultCase.comments) + wrapBlock(
         "switch-default",
         `<span class="keyword">Default</span>:`,
         bodyHtml
@@ -4704,11 +4890,11 @@ var ACDL = (() => {
     let result = wrapBlock("conditional-block-inside-role", ifHeader, renderBody(block.IfBody));
     for (let i = 0; i < block.elseif.length; i++) {
       const elseifHeader = `<span class="keyword">ElseIf</span> <span class="condition-expr">${renderExpressionTokens(block.elseif[i])}</span>:`;
-      result += wrapBlock("conditional-block-inside-role", elseifHeader, renderBody(block.elseifBody[i]));
+      result += renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-inside-role", elseifHeader, renderBody(block.elseifBody[i]));
     }
     if (block.elseBody && block.elseBody.length > 0) {
       const elseHeader = `<span class="keyword">Else</span>:`;
-      result += wrapBlock("conditional-block-inside-role", elseHeader, renderBody(block.elseBody));
+      result += renderBranchComments(block.elseComments) + wrapBlock("conditional-block-inside-role", elseHeader, renderBody(block.elseBody));
     }
     return `<div class="conditional-chain">${result}</div>`;
   }
@@ -4720,17 +4906,17 @@ var ACDL = (() => {
     let result = wrapBlock("conditional-block-outside-role", ifHeader, renderBody(block.IfBody));
     for (let i = 0; i < block.elseif.length; i++) {
       const elseifHeader = `<span class="keyword">ElseIf</span> <span class="condition-expr">${renderExpressionTokens(block.elseif[i])}</span>:`;
-      result += wrapBlock("conditional-block-outside-role", elseifHeader, renderBody(block.elseifBody[i]));
+      result += renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-outside-role", elseifHeader, renderBody(block.elseifBody[i]));
     }
     if (block.elseBody && block.elseBody.length > 0) {
       const elseHeader = `<span class="keyword">Else</span>:`;
-      result += wrapBlock("conditional-block-outside-role", elseHeader, renderBody(block.elseBody));
+      result += renderBranchComments(block.elseComments) + wrapBlock("conditional-block-outside-role", elseHeader, renderBody(block.elseBody));
     }
     return result;
   }
   function renderStrFragDef(frag, style = "default") {
     const paramsHtml = frag.params.length > 0 ? `[${frag.params.map(renderTextArgs).join(", ")}]` : "";
-    const titleHtml = `<div class="frag-def-title"><h1>${escapeHtml(frag.name)}${paramsHtml}</h1><span class="frag-badge">SF</span></div>`;
+    const titleHtml = `<div class="frag-def-title"><h1>${escapeHtml(frag.name)}${paramsHtml}</h1><span class="frag-badge">StrFrag</span></div>`;
     const bodyHtml = frag.body.map((b) => {
       return `<div class="role-body-block">${renderRoleBuildingBlock(b)}</div>`;
     }).join("\n");
@@ -4738,7 +4924,7 @@ var ACDL = (() => {
   }
   function renderRolesFragDef(frag, style = "default") {
     const paramsHtml = frag.params.length > 0 ? `[${frag.params.map(renderTextArgs).join(", ")}]` : "";
-    const titleHtml = `<div class="frag-def-title"><h1>${escapeHtml(frag.name)}${paramsHtml}</h1><span class="frag-badge">RF</span></div>`;
+    const titleHtml = `<div class="frag-def-title"><h1>${escapeHtml(frag.name)}${paramsHtml}</h1><span class="frag-badge">RolesFrag</span></div>`;
     const bodyHtml = frag.body.map(renderPromptBodyItem).join("\n");
     return `<div class="frag-def-container frag-style-${style}">${titleHtml}<div class="frag-body">${bodyHtml}</div></div>`;
   }
@@ -16977,11 +17163,15 @@ var ACDL = (() => {
     templateBg: "#faf5ff",
     func: "#9333ea",
     funcBg: "#faf5ff",
+    frag: "#ea580c",
+    fragBg: "#fff7ed",
     context: "#0da66b",
     contextBg: "#e0ffdd",
     variable: "#0969da",
     variableBg: "rgba(9, 105, 218, 0.12)",
     nameRef: "#ec4899",
+    msgRef: "#f97316",
+    // #msg → #current_message, orange
     comment: "#6e7781",
     string: "#a31515",
     // Fragment badge colors
@@ -17395,6 +17585,8 @@ var ACDL = (() => {
         return `${indexValueToText(value.left)}${value.operator.join("")}${indexValueToText(value.right)}`;
       case "name-ref":
         return value.name;
+      case "msg-ref":
+        return MSG_DISPLAY;
     }
   }
   function pathToText(path2) {
@@ -17439,6 +17631,8 @@ var ACDL = (() => {
       case "str-frag-invocation":
         const fragArgs = arg.arguments.map(textArgsToText).join(", ");
         return `Frag ${arg.name}[${fragArgs}]`;
+      case "msg-ref":
+        return MSG_DISPLAY;
     }
   }
   function stripNameRefPrefix(name) {
@@ -17571,6 +17765,9 @@ var ACDL = (() => {
       case "name-ref":
         segments.push({ text: nameRefToText(arg), type: "nameRef" });
         break;
+      case "msg-ref":
+        segments.push({ text: MSG_DISPLAY, type: "msgRef" });
+        break;
     }
     return segments;
   }
@@ -17627,7 +17824,23 @@ var ACDL = (() => {
         return renderNameRef2(arg, x, y, nested);
       case "str-frag-invocation":
         return renderStrFragInvocation2(arg, x, y);
+      case "msg-ref":
+        return renderMsgRef2(x, y, nested);
     }
+  }
+  function renderMsgRef2(x, y, nested = false) {
+    const fontSize = FONT_SIZES.normal;
+    const padding = nested ? 2 : SPACING.blockPadding;
+    const svg = svgText(x, y + padding + fontSize * 0.85, MSG_DISPLAY, {
+      fill: COLORS.msgRef,
+      fontSize,
+      fontWeight: "700"
+    });
+    return {
+      svg,
+      width: measureText(MSG_DISPLAY, fontSize, true),
+      height: fontSize + padding * 2
+    };
   }
   function renderContextVarBoxed(block, x, y, nested = false) {
     const segments = contextVarToColoredSegments(block);
@@ -17639,18 +17852,25 @@ var ACDL = (() => {
     });
   }
   function renderIndex(index, x, y, nested = false) {
-    const text = indexToText(index);
+    const segments = [];
+    addIndexSegments(segments, index);
     const fontSize = FONT_SIZES.normal;
     const padding = nested ? 2 : SPACING.blockPadding;
     const textY = y + padding + fontSize * 0.85;
-    const svg = svgText(x, textY, text, {
-      fill: COLORS.variable,
-      fontSize,
-      fontWeight: "700"
-    });
+    const elements = [];
+    let currentX = x;
+    for (const seg of segments) {
+      const fill = seg.type === "nameRef" ? COLORS.nameRef : seg.type === "msgRef" ? COLORS.msgRef : COLORS.variable;
+      elements.push(svgText(currentX, textY, seg.text, {
+        fill,
+        fontSize,
+        fontWeight: "700"
+      }));
+      currentX += measureText(seg.text, fontSize, true);
+    }
     return {
-      svg,
-      width: measureText(text, fontSize, true),
+      svg: elements.join("\n"),
+      width: currentX - x,
       height: fontSize + padding * 2
     };
   }
@@ -17907,6 +18127,10 @@ var ACDL = (() => {
           color = COLORS.nameRef;
           fontWeight = "600";
           break;
+        case "msgRef":
+          color = COLORS.msgRef;
+          fontWeight = "700";
+          break;
         case "contextVar":
           color = COLORS.context;
           fontWeight = "600";
@@ -17928,13 +18152,25 @@ var ACDL = (() => {
     };
   }
   function addIndexSegments(segments, index) {
-    if (index.kind === "time-index" && index.value.kind === "name-ref") {
+    if (index.kind === "time-index") {
       segments.push({ text: "@", type: "index" });
-      segments.push({ text: index.value.name, type: "nameRef" });
-    } else if (index.value.kind === "name-ref") {
-      segments.push({ text: index.value.name, type: "nameRef" });
-    } else {
-      segments.push({ text: indexToText(index), type: "index" });
+    }
+    segments.push(...indexValueToSegments(index.value));
+  }
+  function indexValueToSegments(value) {
+    switch (value.kind) {
+      case "name-ref":
+        return [{ text: value.name, type: "nameRef" }];
+      case "msg-ref":
+        return [{ text: MSG_DISPLAY, type: "msgRef" }];
+      case "arithmetic":
+        return [
+          ...indexValueToSegments(value.left),
+          { text: value.operator.join(""), type: "index" },
+          ...indexValueToSegments(value.right)
+        ];
+      default:
+        return [{ text: indexValueToText(value), type: "index" }];
     }
   }
   function contextVarToColoredSegments(block) {
@@ -17980,6 +18216,19 @@ var ACDL = (() => {
       fontSize: FONT_SIZES.normal,
       bold: true
     });
+  }
+  function renderBranchComments2(comments, x, y, maxWidth) {
+    if (!comments || comments.length === 0) return { svg: "", width: 0, height: 0 };
+    const parts = [];
+    let cy = y;
+    let width = 0;
+    for (const text of comments) {
+      const r = renderComment(text, x, cy, false, maxWidth);
+      parts.push(r.svg);
+      width = Math.max(width, r.width);
+      cy += r.height + 2;
+    }
+    return { svg: parts.join("\n"), width, height: cy - y };
   }
   function renderComment(text, x, y, addOffset = false, maxWidth) {
     const commentText = `// ${text}`;
@@ -18236,35 +18485,52 @@ var ACDL = (() => {
     const fontSize = FONT_SIZES.title;
     const badgeFontSize = 8;
     let currentY = y;
-    let titleText = frag.name;
+    const titleParts = [{ text: frag.name, fill: COLORS.textPrimary }];
     if (frag.params.length > 0) {
-      const paramsText = frag.params.map((p) => textArgsToText(p)).join(", ");
-      titleText += `[${paramsText}]`;
+      titleParts.push({ text: "[", fill: COLORS.textPrimary });
+      frag.params.forEach((param, i) => {
+        if (i > 0) titleParts.push({ text: ", ", fill: COLORS.textPrimary });
+        const isIndex = param.kind === "time-index" || param.kind === "other-index";
+        titleParts.push({ text: textArgsToText(param), fill: isIndex ? COLORS.variable : COLORS.textPrimary });
+      });
+      titleParts.push({ text: "]", fill: COLORS.textPrimary });
     }
-    const titleWidth = measureText(titleText, fontSize);
-    elements.push(svgText(x, currentY + fontSize, titleText, {
-      fill: COLORS.textPrimary,
-      fontSize,
-      fontWeight: "700"
-    }));
-    const badgeText = "SF";
+    const badgeText = "StrFrag";
     const badgeTextWidth = measureText(badgeText, badgeFontSize);
     const badgePadding = 4;
     const badgeWidth = badgeTextWidth + badgePadding * 2;
     const badgeHeight = badgeFontSize + badgePadding;
-    const badgeX = x + titleWidth + 8;
-    const badgeY = currentY + (fontSize - badgeHeight) / 2 + 2;
+    const titleWidth = titleParts.reduce((sum, part) => sum + measureText(part.text, fontSize, true), 0);
+    const boxHeight = fontSize + 6;
+    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 400);
+    elements.push(svgRect(x, currentY, boxWidth, boxHeight, {
+      fill: COLORS.bgSecondary,
+      stroke: COLORS.borderMedium,
+      strokeWidth: 1,
+      rx: 3
+    }));
+    let partX = x + 8;
+    for (const part of titleParts) {
+      elements.push(svgText(partX, currentY + (fontSize + 6) / 2 + fontSize * 0.365, part.text, {
+        fill: part.fill,
+        fontSize,
+        fontWeight: "700"
+      }));
+      partX += measureText(part.text, fontSize, true);
+    }
+    const badgeX = x + 8 + titleWidth + 8;
+    const badgeY = currentY + (boxHeight - badgeHeight) / 2;
     elements.push(svgRect(badgeX, badgeY, badgeWidth, badgeHeight, {
       fill: COLORS.badgeBg,
       rx: 3,
       ry: 3
     }));
-    elements.push(svgText(badgeX + badgePadding, badgeY + badgeFontSize - 1, badgeText, {
+    elements.push(svgText(badgeX + badgePadding, badgeY + badgeHeight / 2 + badgeFontSize * 0.365, badgeText, {
       fill: COLORS.badgeText,
       fontSize: badgeFontSize,
       fontWeight: "600"
     }));
-    const titleHeight = fontSize + SPACING.blockGap;
+    const titleHeight = boxHeight + SPACING.blockGap;
     currentY += titleHeight;
     const borderStartY = currentY;
     const bodyX = x + SPACING.indentSize;
@@ -18292,35 +18558,52 @@ var ACDL = (() => {
     const fontSize = FONT_SIZES.title;
     const badgeFontSize = 8;
     let currentY = y;
-    let titleText = frag.name;
+    const titleParts = [{ text: frag.name, fill: COLORS.textPrimary }];
     if (frag.params.length > 0) {
-      const paramsText = frag.params.map((p) => textArgsToText(p)).join(", ");
-      titleText += `[${paramsText}]`;
+      titleParts.push({ text: "[", fill: COLORS.textPrimary });
+      frag.params.forEach((param, i) => {
+        if (i > 0) titleParts.push({ text: ", ", fill: COLORS.textPrimary });
+        const isIndex = param.kind === "time-index" || param.kind === "other-index";
+        titleParts.push({ text: textArgsToText(param), fill: isIndex ? COLORS.variable : COLORS.textPrimary });
+      });
+      titleParts.push({ text: "]", fill: COLORS.textPrimary });
     }
-    const titleWidth = measureText(titleText, fontSize);
-    elements.push(svgText(x, currentY + fontSize, titleText, {
-      fill: COLORS.textPrimary,
-      fontSize,
-      fontWeight: "700"
-    }));
-    const badgeText = "RF";
+    const badgeText = "RolesFrag";
     const badgeTextWidth = measureText(badgeText, badgeFontSize);
     const badgePadding = 4;
     const badgeWidth = badgeTextWidth + badgePadding * 2;
     const badgeHeight = badgeFontSize + badgePadding;
-    const badgeX = x + titleWidth + 8;
-    const badgeY = currentY + (fontSize - badgeHeight) / 2 + 2;
+    const titleWidth = titleParts.reduce((sum, part) => sum + measureText(part.text, fontSize, true), 0);
+    const boxHeight = fontSize + 6;
+    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 400);
+    elements.push(svgRect(x, currentY, boxWidth, boxHeight, {
+      fill: COLORS.bgSecondary,
+      stroke: COLORS.borderMedium,
+      strokeWidth: 1,
+      rx: 3
+    }));
+    let partX = x + 8;
+    for (const part of titleParts) {
+      elements.push(svgText(partX, currentY + (fontSize + 6) / 2 + fontSize * 0.365, part.text, {
+        fill: part.fill,
+        fontSize,
+        fontWeight: "700"
+      }));
+      partX += measureText(part.text, fontSize, true);
+    }
+    const badgeX = x + 8 + titleWidth + 8;
+    const badgeY = currentY + (boxHeight - badgeHeight) / 2;
     elements.push(svgRect(badgeX, badgeY, badgeWidth, badgeHeight, {
       fill: COLORS.badgeBg,
       rx: 3,
       ry: 3
     }));
-    elements.push(svgText(badgeX + badgePadding, badgeY + badgeFontSize - 1, badgeText, {
+    elements.push(svgText(badgeX + badgePadding, badgeY + badgeHeight / 2 + badgeFontSize * 0.365, badgeText, {
       fill: COLORS.badgeText,
       fontSize: badgeFontSize,
       fontWeight: "600"
     }));
-    const titleHeight = fontSize + SPACING.blockGap;
+    const titleHeight = boxHeight + SPACING.blockGap;
     currentY += titleHeight;
     const borderStartY = currentY;
     let bodyHeight = 0;
@@ -18347,37 +18630,38 @@ var ACDL = (() => {
     let currentX = x;
     const fontSize = FONT_SIZES.normal;
     const padding = SPACING.blockPadding;
-    let fullText = `Frag ${block.name}`;
+    const argResults = block.arguments.map((arg) => renderTextArgsElement(arg, 0, 0, true));
+    const sepWidth = measureText(", ", fontSize);
+    let argsWidth = 0;
     if (block.arguments.length > 0) {
-      const argsText = block.arguments.map((arg) => textArgsToText(arg)).join(", ");
-      fullText += `[${argsText}]`;
+      argsWidth = measureText("[", fontSize) + measureText("]", fontSize) + argResults.reduce((sum, r) => sum + r.width, 0) + sepWidth * (block.arguments.length - 1);
     }
-    const textWidth = measureText(fullText, fontSize);
+    const textWidth = measureText("Frag", fontSize) + 4 + measureText(block.name, fontSize) + argsWidth;
     const boxWidth = textWidth + padding * 2 + 4;
     const boxHeight = fontSize + padding * 2;
     elements.push(svgRect(currentX, y, boxWidth, boxHeight, {
-      fill: COLORS.funcBg,
-      stroke: COLORS.func,
+      fill: COLORS.fragBg,
+      stroke: COLORS.frag,
       strokeWidth: 1,
       rx: 3
     }));
     const textY = y + padding + fontSize * 0.85;
     let textX = currentX + padding + 2;
     elements.push(svgText(textX, textY, "Frag", {
-      fill: COLORS.nameRef,
+      fill: COLORS.textPrimary,
       fontSize,
       fontWeight: "600"
     }));
     textX += measureText("Frag", fontSize) + 4;
     elements.push(svgText(textX, textY, block.name, {
-      fill: COLORS.func,
+      fill: COLORS.frag,
       fontSize,
       fontWeight: "600"
     }));
     textX += measureText(block.name, fontSize);
     if (block.arguments.length > 0) {
       elements.push(svgText(textX, textY, "[", {
-        fill: COLORS.func,
+        fill: COLORS.frag,
         fontSize,
         fontWeight: "500"
       }));
@@ -18385,20 +18669,16 @@ var ACDL = (() => {
       for (let i = 0; i < block.arguments.length; i++) {
         if (i > 0) {
           elements.push(svgText(textX, textY, ", ", {
-            fill: COLORS.func,
+            fill: COLORS.frag,
             fontSize
           }));
-          textX += measureText(", ", fontSize);
+          textX += sepWidth;
         }
-        const argText = textArgsToText(block.arguments[i]);
-        elements.push(svgText(textX, textY, argText, {
-          fill: COLORS.func,
-          fontSize
-        }));
-        textX += measureText(argText, fontSize);
+        elements.push(`<g transform="translate(${textX}, ${y + (padding - 2)})">${argResults[i].svg}</g>`);
+        textX += argResults[i].width;
       }
       elements.push(svgText(textX, textY, "]", {
-        fill: COLORS.func,
+        fill: COLORS.frag,
         fontSize,
         fontWeight: "500"
       }));
@@ -18414,37 +18694,38 @@ var ACDL = (() => {
     let currentX = x;
     const fontSize = FONT_SIZES.normal;
     const padding = SPACING.blockPadding;
-    let fullText = `Frag ${block.name}`;
+    const argResults = block.arguments.map((arg) => renderTextArgsElement(arg, 0, 0, true));
+    const sepWidth = measureText(", ", fontSize);
+    let argsWidth = 0;
     if (block.arguments.length > 0) {
-      const argsText = block.arguments.map((arg) => textArgsToText(arg)).join(", ");
-      fullText += `[${argsText}]`;
+      argsWidth = measureText("[", fontSize) + measureText("]", fontSize) + argResults.reduce((sum, r) => sum + r.width, 0) + sepWidth * (block.arguments.length - 1);
     }
-    const textWidth = measureText(fullText, fontSize);
+    const textWidth = measureText("Frag", fontSize) + 4 + measureText(block.name, fontSize) + argsWidth;
     const boxWidth = textWidth + padding * 2 + 4;
     const boxHeight = fontSize + padding * 2;
     elements.push(svgRect(currentX, y, boxWidth, boxHeight, {
-      fill: COLORS.funcBg,
-      stroke: COLORS.func,
+      fill: COLORS.fragBg,
+      stroke: COLORS.frag,
       strokeWidth: 1,
       rx: 3
     }));
     const textY = y + padding + fontSize * 0.85;
     let textX = currentX + padding + 2;
     elements.push(svgText(textX, textY, "Frag", {
-      fill: COLORS.nameRef,
+      fill: COLORS.textPrimary,
       fontSize,
       fontWeight: "600"
     }));
     textX += measureText("Frag", fontSize) + 4;
     elements.push(svgText(textX, textY, block.name, {
-      fill: COLORS.func,
+      fill: COLORS.frag,
       fontSize,
       fontWeight: "600"
     }));
     textX += measureText(block.name, fontSize);
     if (block.arguments.length > 0) {
       elements.push(svgText(textX, textY, "[", {
-        fill: COLORS.func,
+        fill: COLORS.frag,
         fontSize,
         fontWeight: "500"
       }));
@@ -18452,20 +18733,16 @@ var ACDL = (() => {
       for (let i = 0; i < block.arguments.length; i++) {
         if (i > 0) {
           elements.push(svgText(textX, textY, ", ", {
-            fill: COLORS.func,
+            fill: COLORS.frag,
             fontSize
           }));
-          textX += measureText(", ", fontSize);
+          textX += sepWidth;
         }
-        const argText = textArgsToText(block.arguments[i]);
-        elements.push(svgText(textX, textY, argText, {
-          fill: COLORS.func,
-          fontSize
-        }));
-        textX += measureText(argText, fontSize);
+        elements.push(`<g transform="translate(${textX}, ${y + (padding - 2)})">${argResults[i].svg}</g>`);
+        textX += argResults[i].width;
       }
       elements.push(svgText(textX, textY, "]", {
-        fill: COLORS.func,
+        fill: COLORS.frag,
         fontSize,
         fontWeight: "500"
       }));
@@ -18621,7 +18898,7 @@ var ACDL = (() => {
       if (tok.spaceBefore && !noSpaceBeforeSymbols.includes(tok.value)) {
         currentX += smallSpace;
       }
-      if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value) && i + 1 < tokens.length && tokens[i + 1].type === "SYMBOL" && tokens[i + 1].value === ".") {
+      if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value) && i + 1 < tokens.length && tokens[i + 1].type === "SYMBOL" && (tokens[i + 1].value === "." || tokens[i + 1].value === "[")) {
         let contextVarText = tok.value;
         i++;
         let parenDepth = 0;
@@ -18693,11 +18970,18 @@ var ACDL = (() => {
         }
         const ctxSegments = [];
         let pos = 0;
+        let bracketLevel = 0;
         while (pos < contextVarText.length) {
           const ch = contextVarText[pos];
           if (ch === "[" || ch === "]") {
+            bracketLevel += ch === "[" ? 1 : -1;
             ctxSegments.push({ text: ch, type: "regular" });
             pos++;
+            continue;
+          }
+          if (ch === "#" && contextVarText.slice(pos, pos + MSG_SOURCE.length).toLowerCase() === MSG_SOURCE) {
+            ctxSegments.push({ text: MSG_DISPLAY, type: "msgRef" });
+            pos += MSG_SOURCE.length;
             continue;
           }
           if (ch === "@" && pos + 1 < contextVarText.length && contextVarText[pos + 1] === "$") {
@@ -18744,12 +19028,12 @@ var ACDL = (() => {
             continue;
           }
           let regularText = "";
-          while (pos < contextVarText.length && !/[@\[\]$]/.test(contextVarText[pos])) {
+          while (pos < contextVarText.length && !/[@\[\]$#]/.test(contextVarText[pos])) {
             regularText += contextVarText[pos];
             pos++;
           }
           if (regularText) {
-            ctxSegments.push({ text: regularText, type: "regular" });
+            ctxSegments.push({ text: regularText, type: bracketLevel > 0 ? "index" : "regular" });
           }
         }
         let ctxTotalWidth = 0;
@@ -18774,6 +19058,7 @@ var ACDL = (() => {
           let fill = COLORS.context;
           if (seg.type === "index") fill = COLORS.variable;
           if (seg.type === "variable") fill = COLORS.nameRef;
+          if (seg.type === "msgRef") fill = COLORS.msgRef;
           elements.push(svgText(segX, currentTextY, displayText, {
             fill,
             fontSize,
@@ -18864,28 +19149,59 @@ var ACDL = (() => {
           i++;
         }
         const isBuiltinMath = funcName === "min" || funcName === "max";
-        const funcColor = isBuiltinMath ? COLORS.textPrimary : COLORS.func;
-        elements.push(svgText(currentX, currentTextY, funcName, {
-          fill: funcColor,
+        if (isBuiltinMath) {
+          elements.push(svgText(currentX, currentTextY, funcName + "(", {
+            fill: COLORS.textPrimary,
+            fontSize,
+            fontWeight: "600"
+          }));
+          currentX += measureText(funcName + "(", fontSize, true);
+          const plainArgs = renderExpressionTokensSvg(argTokens, currentX, currentTextY, fontSize);
+          elements.push(...plainArgs.elements);
+          currentX += plainArgs.width;
+          elements.push(svgText(currentX, currentTextY, ")", {
+            fill: COLORS.textPrimary,
+            fontSize,
+            fontWeight: "600"
+          }));
+          currentX += measureText(")", fontSize, true);
+          continue;
+        }
+        const fnPad = 2;
+        const fnBoxX = currentX;
+        const fnBoxY = currentTextY - fontSize - fnPad + 1;
+        let fnX = fnBoxX + fnPad;
+        const fnParts = [];
+        fnParts.push(svgText(fnX, currentTextY, funcName, {
+          fill: COLORS.func,
           fontSize,
           fontWeight: "600"
         }));
-        currentX += measureText(funcName, fontSize, true);
-        elements.push(svgText(currentX, currentTextY, "(", {
-          fill: funcColor,
+        fnX += measureText(funcName, fontSize, true);
+        fnParts.push(svgText(fnX, currentTextY, "(", {
+          fill: COLORS.func,
           fontSize,
           fontWeight: "600"
         }));
-        currentX += measureText("(", fontSize, true);
-        const argsResult = renderExpressionTokensSvg(argTokens, currentX, currentTextY, fontSize);
-        elements.push(...argsResult.elements);
-        currentX += argsResult.width;
-        elements.push(svgText(currentX, currentTextY, ")", {
-          fill: funcColor,
+        fnX += measureText("(", fontSize, true);
+        const argsResult = renderExpressionTokensSvg(argTokens, fnX, currentTextY, fontSize);
+        fnParts.push(...argsResult.elements);
+        fnX += argsResult.width;
+        fnParts.push(svgText(fnX, currentTextY, ")", {
+          fill: COLORS.func,
           fontSize,
           fontWeight: "600"
         }));
-        currentX += measureText(")", fontSize, true);
+        fnX += measureText(")", fontSize, true);
+        const fnBoxWidth = fnX - fnBoxX + fnPad;
+        elements.push(svgRect(fnBoxX, fnBoxY, fnBoxWidth, fontSize + fnPad * 2, {
+          fill: COLORS.funcBg,
+          stroke: COLORS.func,
+          strokeWidth: 1,
+          rx: 3
+        }));
+        elements.push(...fnParts);
+        currentX = fnBoxX + fnBoxWidth;
         continue;
       }
       if (tok.type === "SYMBOL" && tok.value === "@" && i + 1 < tokens.length) {
@@ -18985,7 +19301,7 @@ var ACDL = (() => {
         continue;
       }
       if (tok.type === "ARITH_OP") {
-        const needsSpacing = tok.value === "%";
+        const needsSpacing = true;
         if (needsSpacing && !tok.spaceBefore && currentX > startX) {
           currentX += smallSpace;
         }
@@ -19008,6 +19324,16 @@ var ACDL = (() => {
           fontWeight: "600"
         }));
         currentX += measureText(tok.value, fontSize, false);
+        i++;
+        continue;
+      }
+      if (tok.type === "MSG") {
+        elements.push(svgText(currentX, currentTextY, MSG_DISPLAY, {
+          fill: COLORS.msgRef,
+          fontSize,
+          fontWeight: "700"
+        }));
+        currentX += measureText(MSG_DISPLAY, fontSize, true);
         i++;
         continue;
       }
@@ -19070,6 +19396,41 @@ var ACDL = (() => {
           i++;
           continue;
         }
+        if (tok.value === "[") {
+          const openText = svgText(currentX, currentTextY, "[", {
+            fill: COLORS.textPrimary,
+            fontSize,
+            fontWeight: "600"
+          });
+          elements.push(openText);
+          currentX += measureText("[", fontSize, false);
+          i++;
+          const innerTokens = [];
+          let bDepth = 1;
+          while (i < tokens.length) {
+            const t = tokens[i];
+            if (t.value === "[") bDepth++;
+            if (t.value === "]") {
+              bDepth--;
+              if (bDepth === 0) break;
+            }
+            innerTokens.push(t);
+            i++;
+          }
+          const inner = renderPlainTokens(innerTokens, currentX, currentTextY, fontSize, COLORS.variable);
+          elements.push(...inner.elements);
+          currentX += inner.width;
+          if (i < tokens.length && tokens[i].value === "]") {
+            elements.push(svgText(currentX, currentTextY, "]", {
+              fill: COLORS.textPrimary,
+              fontSize,
+              fontWeight: "600"
+            }));
+            currentX += measureText("]", fontSize, false);
+            i++;
+          }
+          continue;
+        }
         elements.push(svgText(currentX, currentTextY, tok.value, {
           fill: COLORS.textPrimary,
           fontSize,
@@ -19122,16 +19483,25 @@ var ACDL = (() => {
       lastLineWidth
     };
   }
-  function renderControlFlowHeader(keyword, symbol, tokens, suffix, x, y, maxWidth) {
+  function renderPlainTokens(tokens, startX, textY, fontSize, fill) {
+    const noSpaceBefore = [".", "(", ")", "[", "]", ",", ":"];
+    const text = tokens.map((t, i) => (i > 0 && t.spaceBefore && !noSpaceBefore.includes(t.value) ? " " : "") + (t.type === "STRING" ? `"${t.value}"` : t.value)).join("");
+    if (!text) return { elements: [], width: 0 };
+    return {
+      elements: [svgText(startX, textY, text, { fill, fontSize, fontWeight: "700" })],
+      width: measureText(text, fontSize, true)
+    };
+  }
+  function renderControlFlowHeader(keyword, symbol, tokens, suffix, x, y, maxWidth, plainTokenFill) {
     const elements = [];
     const keywordFontSize = FONT_SIZES.header + 2;
     const symbolFontSize = 11;
     let currentX = x + 5;
     let currentY = y;
-    const textY = y + keywordFontSize + 1;
+    const textY = y + (keywordFontSize + 6) / 2 + keywordFontSize * 0.365;
     let maxRenderedWidth = 0;
     if (symbol) {
-      elements.push(svgText(currentX, textY, symbol, {
+      elements.push(svgText(currentX, textY + 0.7, symbol, {
         fill: COLORS.controlBorder,
         fontSize: symbolFontSize,
         fontWeight: "600"
@@ -19147,7 +19517,7 @@ var ACDL = (() => {
     maxRenderedWidth = Math.max(maxRenderedWidth, currentX - x);
     const tokenStartX = currentX;
     const tokensMaxWidth = maxWidth ? maxWidth - (currentX - x) - 8 : void 0;
-    const tokenResult = renderExpressionTokensSvg(
+    const tokenResult = plainTokenFill ? renderPlainTokens(tokens, tokenStartX, textY, keywordFontSize, plainTokenFill) : renderExpressionTokensSvg(
       tokens,
       tokenStartX,
       textY,
@@ -19165,7 +19535,7 @@ var ACDL = (() => {
     currentX = tokensRight;
     if (suffix) {
       const suffixWidth = measureText(suffix, keywordFontSize, true);
-      const suffixX = multiLine ? tokensRight + 6 : tokensRight;
+      const suffixX = multiLine ? tokensRight + 6 : tokens.length === 0 ? tokensRight - 4 : tokensRight;
       const lastLineY = tokenResult.lastLineY !== void 0 ? tokenResult.lastLineY : textY;
       const suffixY = multiLine ? (textY + lastLineY) / 2 : textY;
       elements.push(svgText(suffixX, suffixY, suffix, {
@@ -19204,7 +19574,7 @@ var ACDL = (() => {
     const symbolFontSize = 11;
     const fontSize = keywordFontSize;
     let currentX = x + 5;
-    const textY = y + keywordFontSize + 1;
+    const textY = y + (keywordFontSize + 6) / 2 + keywordFontSize * 0.365;
     elements.push(svgText(currentX, textY, "\u21BB", {
       fill: COLORS.controlBorder,
       fontSize: symbolFontSize,
@@ -19315,6 +19685,12 @@ var ACDL = (() => {
       currentY += childResult.height + SPACING.blockGap;
     }
     for (let i = 0; i < block.elseif.length; i++) {
+      const eiComments = renderBranchComments2(block.elseifComments?.[i], childX, currentY, maxWidthParam);
+      if (eiComments.height) {
+        elements.push(eiComments.svg);
+        contentRight = Math.max(contentRight, headerX + eiComments.width);
+        currentY += eiComments.height + 2;
+      }
       const elseifHeader = renderControlFlowHeader("ElseIf", "\u25C7", block.elseif[i], ":", headerX, currentY, maxWidthParam);
       banners.push({ y: currentY, height: elseifHeader.height, hw: elseifHeader.width });
       elements.push(elseifHeader.svg);
@@ -19328,6 +19704,12 @@ var ACDL = (() => {
       }
     }
     if (block.elseBody && block.elseBody.length > 0) {
+      const eComments = renderBranchComments2(block.elseComments, childX, currentY, maxWidthParam);
+      if (eComments.height) {
+        elements.push(eComments.svg);
+        contentRight = Math.max(contentRight, headerX + eComments.width);
+        currentY += eComments.height + 2;
+      }
       const elseHeader = renderControlFlowHeader("Else", "\u25C7", [], ":", headerX, currentY, maxWidthParam);
       banners.push({ y: currentY, height: elseHeader.height, hw: elseHeader.width });
       elements.push(elseHeader.svg);
@@ -19372,6 +19754,12 @@ var ACDL = (() => {
       currentY += childResult.height + SPACING.elementGap;
     }
     for (let i = 0; i < block.elseif.length; i++) {
+      const eiComments = renderBranchComments2(block.elseifComments?.[i], childX, currentY, maxWidthParam);
+      if (eiComments.height) {
+        elements.push(eiComments.svg);
+        contentRight = Math.max(contentRight, headerX + eiComments.width);
+        currentY += eiComments.height + 2;
+      }
       const elseifHeader = renderControlFlowHeader("ElseIf", "\u25C7", block.elseif[i], ":", headerX, currentY, maxWidthParam);
       banners.push({ y: currentY, height: elseifHeader.height, hw: elseifHeader.width });
       elements.push(elseifHeader.svg);
@@ -19385,6 +19773,12 @@ var ACDL = (() => {
       }
     }
     if (block.elseBody && block.elseBody.length > 0) {
+      const eComments = renderBranchComments2(block.elseComments, childX, currentY, maxWidthParam);
+      if (eComments.height) {
+        elements.push(eComments.svg);
+        contentRight = Math.max(contentRight, headerX + eComments.width);
+        currentY += eComments.height + 2;
+      }
       const elseHeader = renderControlFlowHeader("Else", "\u25C7", [], ":", headerX, currentY, maxWidthParam);
       banners.push({ y: currentY, height: elseHeader.height, hw: elseHeader.width });
       elements.push(elseHeader.svg);
@@ -19418,22 +19812,24 @@ var ACDL = (() => {
     const caseBodyX = x + SPACING.indentSize * 2 + 8;
     let contentRight = 0;
     const childMaxWidth = maxWidthParam ? maxWidthParam - SPACING.indentSize * 2 - 8 : void 0;
-    const switchTokens = [
-      { type: "SYMBOL", value: "(" },
-      ...block.expression,
-      { type: "SYMBOL", value: ")" }
-    ];
-    const switchHeader = renderControlFlowHeader("Switch", "\u2387", switchTokens, ":", switchHeaderX, currentY, maxWidthParam);
+    const switchHeader = renderControlFlowHeader("Switch", "\u2387", block.expression, ":", switchHeaderX, currentY, maxWidthParam);
     const switchBanner = { y: currentY, height: switchHeader.height, hw: switchHeader.width };
     elements.push(switchHeader.svg);
     contentRight = Math.max(contentRight, switchHeaderX + switchHeader.width);
     currentY += switchHeader.height + 4;
-    const renderCase = (match, keyword, body) => {
+    const renderCase = (match, keyword, body, comments) => {
       const caseMaxWidth = maxWidthParam ? maxWidthParam - SPACING.indentSize : void 0;
-      const caseHeader = renderControlFlowHeader(keyword, "", match, keyword === "Default" ? ":" : "", caseHeaderX, currentY, caseMaxWidth);
+      const caseComments = renderBranchComments2(comments, caseHeaderX, currentY, caseMaxWidth);
+      let caseRight = caseHeaderX;
+      if (caseComments.height) {
+        elements.push(caseComments.svg);
+        caseRight = caseHeaderX + caseComments.width;
+        currentY += caseComments.height + 2;
+      }
+      const caseHeader = renderControlFlowHeader(keyword, "", match, ":", caseHeaderX, currentY, caseMaxWidth, COLORS.variable);
       const banner = { y: currentY, height: caseHeader.height, hw: caseHeader.width };
       elements.push(caseHeader.svg);
-      let caseRight = caseHeaderX + caseHeader.width;
+      caseRight = Math.max(caseRight, caseHeaderX + caseHeader.width);
       currentY += caseHeader.height + 5;
       for (const child of body) {
         const childResult = renderTopLevelBlock2(child, caseBodyX, currentY, childMaxWidth);
@@ -19445,10 +19841,10 @@ var ACDL = (() => {
       contentRight = Math.max(contentRight, caseRight);
     };
     for (const c of block.cases) {
-      renderCase(c.match, "Case", c.body);
+      renderCase(c.match, "Case", c.body, c.comments);
     }
     if (block.defaultCase) {
-      renderCase([], "Default", block.defaultCase.body);
+      renderCase([], "Default", block.defaultCase.body, block.defaultCase.comments);
     }
     const totalHeight = currentY - y;
     elements.push(svgLine(switchHeaderX, y, switchHeaderX, y + totalHeight, {
@@ -19473,22 +19869,24 @@ var ACDL = (() => {
     const caseHeaderX = x + SPACING.indentSize + 8;
     const caseBodyX = x + SPACING.indentSize * 2 + 8;
     let contentRight = 0;
-    const switchTokens = [
-      { type: "SYMBOL", value: "(" },
-      ...block.expression,
-      { type: "SYMBOL", value: ")" }
-    ];
-    const switchHeader = renderControlFlowHeader("Switch", "\u2387", switchTokens, ":", switchHeaderX, currentY, maxWidthParam);
+    const switchHeader = renderControlFlowHeader("Switch", "\u2387", block.expression, ":", switchHeaderX, currentY, maxWidthParam);
     const switchBanner = { y: currentY, height: switchHeader.height, hw: switchHeader.width };
     elements.push(switchHeader.svg);
     contentRight = Math.max(contentRight, switchHeaderX + switchHeader.width);
     currentY += switchHeader.height + 4;
-    const renderCase = (match, keyword, body) => {
+    const renderCase = (match, keyword, body, comments) => {
       const caseMaxWidth = maxWidthParam ? maxWidthParam - SPACING.indentSize : void 0;
-      const caseHeader = renderControlFlowHeader(keyword, "", match, keyword === "Default" ? ":" : "", caseHeaderX, currentY, caseMaxWidth);
+      const caseComments = renderBranchComments2(comments, caseHeaderX, currentY, caseMaxWidth);
+      let caseRight = caseHeaderX;
+      if (caseComments.height) {
+        elements.push(caseComments.svg);
+        caseRight = caseHeaderX + caseComments.width;
+        currentY += caseComments.height + 2;
+      }
+      const caseHeader = renderControlFlowHeader(keyword, "", match, ":", caseHeaderX, currentY, caseMaxWidth, COLORS.variable);
       const banner = { y: currentY, height: caseHeader.height, hw: caseHeader.width };
       elements.push(caseHeader.svg);
-      let caseRight = caseHeaderX + caseHeader.width;
+      caseRight = Math.max(caseRight, caseHeaderX + caseHeader.width);
       currentY += caseHeader.height + 5;
       const caseBodyMaxWidth = maxWidthParam ? maxWidthParam - SPACING.indentSize * 2 - 8 : void 0;
       for (const child of body) {
@@ -19501,10 +19899,10 @@ var ACDL = (() => {
       contentRight = Math.max(contentRight, caseRight);
     };
     for (const c of block.cases) {
-      renderCase(c.match, "Case", c.body);
+      renderCase(c.match, "Case", c.body, c.comments);
     }
     if (block.defaultCase) {
-      renderCase([], "Default", block.defaultCase.body);
+      renderCase([], "Default", block.defaultCase.body, block.defaultCase.comments);
     }
     const totalHeight = currentY - y;
     elements.push(svgLine(switchHeaderX, y, switchHeaderX, y + totalHeight, {
@@ -19671,7 +20069,7 @@ var ACDL = (() => {
       rx: 3
     }));
     let textX = x + 8;
-    const textY = y + FONT_SIZES.title + 2;
+    const textY = y + (FONT_SIZES.title + 6) / 2 + FONT_SIZES.title * 0.365;
     elements.push(svgText(textX, textY, title.name, {
       fill: COLORS.textPrimary,
       fontSize: FONT_SIZES.title,
@@ -19762,6 +20160,100 @@ var ACDL = (() => {
     }
     const totalHeight = currentY + 20;
     return wrapSvg(elements.join("\n"), totalWidth, totalHeight);
+  }
+
+  // src/render-blocks.ts
+  var DEFAULT_WRAP_WIDTH = 800;
+  var MIN_WRAP_WIDTH = 200;
+  var MAX_WRAP_WIDTH = 1e3;
+  function clampWrapWidth(width) {
+    const w = Number(width);
+    if (!Number.isFinite(w) || w <= 0) return DEFAULT_WRAP_WIDTH;
+    return Math.round(Math.min(MAX_WRAP_WIDTH, Math.max(MIN_WRAP_WIDTH, w)));
+  }
+  function listRenderableBlocks(text) {
+    return new Parser(text).parseFileWithRanges().filter((r) => r.block.kind !== "comment-block");
+  }
+  function blockName(r) {
+    const b = r.block;
+    if (b.kind === "prompt") return b.title.name;
+    if (b.kind === "str-frag-def" || b.kind === "roles-frag-def") return b.name;
+    return "block";
+  }
+  function blockKindLabel(r) {
+    switch (r.block.kind) {
+      case "prompt":
+        return "Prompt";
+      case "str-frag-def":
+        return "StrFrag";
+      case "roles-frag-def":
+        return "RolesFrag";
+      default:
+        return "Block";
+    }
+  }
+  function renderBlockSvg(r, wrapWidth) {
+    return renderPromptsSvg([r.block], wrapWidth > 0 ? wrapWidth : void 0);
+  }
+  function svgSize(svg) {
+    const m = svg.match(/<svg[^>]*\swidth="([\d.]+)"[^>]*\sheight="([\d.]+)"/);
+    return {
+      width: m ? parseFloat(m[1]) : 800,
+      height: m ? parseFloat(m[2]) : 600
+    };
+  }
+  function toInlineSvg(svg) {
+    return svg.replace(/^\s*<\?xml[^>]*\?>\s*/, "").replace(/<defs>\s*<style type="text\/css">[\s\S]*?<\/style>\s*<\/defs>\s*/, "").replace(/^<svg\b/, '<svg class="acdl-svg"');
+  }
+  function escapeHtml2(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function renderBlocksHtml(blocks, wrapWidth) {
+    return blocks.map((r, i) => {
+      const label = blockKindLabel(r);
+      const name = escapeHtml2(blockName(r));
+      let body;
+      try {
+        body = toInlineSvg(renderBlockSvg(r, wrapWidth));
+      } catch (err) {
+        body = `<div class="acdl-block-error">Could not render this block: ${escapeHtml2(err?.message || String(err))}</div>`;
+      }
+      return `<section class="acdl-block" id="acdl-block-${i}" data-index="${i}" data-start="${r.startLine}" data-end="${r.endLine}" data-name="${name}" data-label="${label} ${name} (lines ${r.startLine}\u2013${r.endLine})">
+  <div class="acdl-block-caption">${i + 1} / ${blocks.length} \xB7 ${label} \xB7 lines ${r.startLine}\u2013${r.endLine}</div>
+  <div class="acdl-block-body">${body}</div>
+</section>`;
+    }).join("\n");
+  }
+  var BLOCKS_CSS = `
+  .acdl-block { padding: 8px 0 0 0; }
+  .acdl-block + .acdl-block {
+    margin-top: 28px; border-top: 2px dashed #d0d7de;
+  }
+  .acdl-block-caption {
+    font: 500 11px/1 "JetBrains Mono", "SF Mono", monospace;
+    color: #8c959f; margin: 0 0 8px 0;
+  }
+  .acdl-block.current .acdl-block-caption { color: #1f6feb; }
+  .acdl-block-body { display: inline-block; }
+  .acdl-block.current > .acdl-block-body {
+    outline: 2px solid #1f6feb; outline-offset: 8px; border-radius: 4px;
+  }
+  .acdl-svg { display: block; }
+  .acdl-block-error {
+    color: #cf222e; padding: 20px; font-family: monospace; white-space: pre-wrap;
+  }
+`;
+  function pageFontFaceCss(regular, bold) {
+    return `
+  @font-face {
+    font-family: 'JetBrains Mono'; font-weight: 400;
+    src: url(${regular}) format('truetype');
+  }
+  @font-face {
+    font-family: 'JetBrains Mono'; font-weight: 700;
+    src: url(${bold}) format('truetype');
+  }
+`;
   }
   return __toCommonJS(standalone_entry_exports);
 })();
@@ -39812,6 +40304,10 @@ var ACDLEditor = (() => {
   ]);
   function tokenize(stream, state) {
     if (stream.eatSpace()) return null;
+    if (stream.match(/^#msg(?![\p{L}\p{N}_])/iu)) {
+      state.afterDot = false;
+      return "atom";
+    }
     if (stream.match("//") || stream.match("#")) {
       stream.skipToEnd();
       state.afterDot = false;
@@ -39908,6 +40404,8 @@ var ACDLEditor = (() => {
     // identifiers / context paths
     { tag: tags.meta, color: "#8250df" },
     // range ...
+    { tag: tags.atom, color: "#f97316", fontWeight: "bold" },
+    // #msg (current message number)
     { tag: tags.bracket, color: "#0a58ce" },
     { tag: tags.punctuation, color: "#000000" }
   ]);
@@ -40685,6 +41183,7 @@ var ACDLEditor = (() => {
         return this.readLineComment(2);
       }
       if (ch === "#") {
+        if (this.atMsgRef()) return this.readMsgRef();
         return this.readLineComment(1);
       }
       if (ch === "/" && this.peekNext() === "*") {
@@ -40741,6 +41240,23 @@ var ACDLEditor = (() => {
       throw this.error(`Unexpected character '${ch}' (U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")})`);
     }
     /* ───────────── token readers ───────────── */
+    /**
+     * Whether the `#` at the current position starts `#msg` rather than a
+     * comment: the word `msg` in any casing, followed by something that cannot
+     * continue an identifier. `#msgs` and `# msg` are still comments.
+     */
+    atMsgRef() {
+      const word = this.input.slice(this.pos + 1, this.pos + 4);
+      if (word.toLowerCase() !== "msg") return false;
+      const after = this.input[this.pos + 4];
+      return after === void 0 || !this.isIdentPart(after);
+    }
+    /** The `#msg` token, normalised to lower case. */
+    readMsgRef() {
+      const startCol = this.col;
+      for (let i = 0; i < 4; i++) this.advance();
+      return { type: "MSG", value: "#msg", line: this.line, col: startCol };
+    }
     /**
      * A `//` or `#` comment, running to end of line. `openerLength` is how many
      * characters introduce it.
@@ -41041,6 +41557,9 @@ var ACDLEditor = (() => {
   function nameRef(params) {
     return { ...params, kind: "name-ref" };
   }
+  function msgRef() {
+    return { kind: "msg-ref" };
+  }
   function listComprehension(params) {
     return { ...params, kind: "list-comprehension" };
   }
@@ -41074,6 +41593,12 @@ var ACDLEditor = (() => {
       __publicField(this, "lastConsumedLine", 0);
       /** Marks without an explicit number are numbered in source order. */
       __publicField(this, "markCounter", 0);
+      /**
+       * How many message bodies enclose the current position. `#msg` is only
+       * meaningful where there is a current message: inside a role message, an
+       * `N:` message, or a StrFrag body (which only ever expands inside one).
+       */
+      __publicField(this, "roleDepth", 0);
       const scanner = new Scanner(input);
       let token;
       do {
@@ -41102,6 +41627,12 @@ var ACDLEditor = (() => {
     skipComments() {
       while (this.peek() && this.peek().type === "COMMENT") this.consume("COMMENT");
     }
+    /** Consume any run of comment tokens at the current position, keeping their text. */
+    collectComments() {
+      const out = [];
+      while (this.peek() && this.peek().type === "COMMENT") out.push(this.consume("COMMENT").value);
+      return out;
+    }
     /**
      * Consumes a token of a specific type and/or value.
      * Since Token.value is (string | null), we use type assertions for IDENT values.
@@ -41113,6 +41644,9 @@ var ACDLEditor = (() => {
       }
       if (value && tok.value !== value) {
         throw new Error(`[${tok.line}:${tok.col}] Expected value "${value}", got "${tok.value}"`);
+      }
+      if (tok.type === "MSG" && this.roleDepth === 0) {
+        throw new Error(`[${tok.line}:${tok.col}] #msg is the number of the current message, so it can only appear inside a role message (S:, U:, A:, T:)`);
       }
       this.pos++;
       this.lastConsumedLine = tok.line;
@@ -41126,6 +41660,15 @@ var ACDLEditor = (() => {
         return true;
       }
       return false;
+    }
+    /** Run `body` with the current position counted as inside a message. */
+    insideMessage(body) {
+      this.roleDepth++;
+      try {
+        return body();
+      } finally {
+        this.roleDepth--;
+      }
     }
     /**
      * The role the token at `offset` introduces, or undefined if it introduces
@@ -41272,11 +41815,13 @@ var ACDLEditor = (() => {
       const openLine = this.peek().line;
       this.consume("SYMBOL", "{");
       const body = [];
-      while (!this.atBlockEnd()) {
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
-        body.push(this.parseRoleBuildingBlock());
-      }
+      this.insideMessage(() => {
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(this.parseRoleBuildingBlock());
+        }
+      });
       this.consumeBlockClose(openLine, `StrFrag "${name2}"`);
       console.log("parsed StrFrag definition");
       return strFragDef({ name: name2, params, body });
@@ -41379,19 +41924,21 @@ var ACDLEditor = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, "N message");
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, "N message");
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return noneMessage({ body });
     }
     /**
@@ -41507,19 +42054,21 @@ var ACDLEditor = (() => {
       this.consume("IDENT");
       this.matchOptionalColon();
       const body = [];
-      if (this.peek().value === "{") {
-        const openLine = this.peek().line;
-        this.consume("SYMBOL", "{");
-        while (!this.atBlockEnd()) {
-          this.skipSeparators();
-          if (this.atBlockEnd()) break;
-          body.push(this.parseRoleBuildingBlock());
+      this.insideMessage(() => {
+        if (this.peek().value === "{") {
+          const openLine = this.peek().line;
+          this.consume("SYMBOL", "{");
+          while (!this.atBlockEnd()) {
+            this.skipSeparators();
+            if (this.atBlockEnd()) break;
+            body.push(this.parseRoleBuildingBlock());
+          }
+          this.consumeBlockClose(openLine, `${role} message`);
+        } else {
+          const startLine = this.peek().line;
+          body.push(this.parseRoleBuildingBlockSingleLine(startLine));
         }
-        this.consumeBlockClose(openLine, `${role} message`);
-      } else {
-        const startLine = this.peek().line;
-        body.push(this.parseRoleBuildingBlockSingleLine(startLine));
-      }
+      });
       return roleMessage({ role, body });
     }
     /* ───────────────── Grammar Rules (Inside Role) ───────────────── */
@@ -41547,6 +42096,7 @@ var ACDLEditor = (() => {
         }
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) in single-line role syntax`);
     }
     /**
@@ -41584,7 +42134,15 @@ var ACDLEditor = (() => {
         return this.parseEndBlock();
       }
       if (tok.type === "IDENT") return this.parseTemplateOrFunc();
+      if (tok.type === "MSG") throw this.bareMsgError(tok);
       throw new Error(`[${tok.line}:${tok.col}] Unexpected ${tok.type} (${val}) inside role. Expected a context variable, template, function, control flow, Name, Frag, or a comment.`);
+    }
+    /**
+     * `#msg` is a value, not content: it stands in for a number wherever an
+     * argument or index does, and has nothing to say on a line of its own.
+     */
+    bareMsgError(tok) {
+      return new Error(`[${tok.line}:${tok.col}] #msg must be used as an argument or an index, e.g. sys.history[#msg] or SUMMARY(#msg), not on its own`);
     }
     /* ───────────────── Name Definitions ───────────────── */
     /**
@@ -41804,6 +42362,10 @@ var ACDLEditor = (() => {
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
       }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
+      }
       if (tok.type === "KEYWORD" && ["env", "sys", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
       }
@@ -41882,6 +42444,10 @@ var ACDLEditor = (() => {
       const tok = this.peek();
       if (tok.type === "SYMBOL" && tok.value === "$") {
         return this.parseNameRef();
+      }
+      if (tok.type === "MSG") {
+        this.consume("MSG");
+        return msgRef();
       }
       if (tok.type === "KEYWORD" && ["sys", "env", "resp", "prompt"].includes(tok.value)) {
         return this.parseContextVar();
@@ -42043,9 +42609,11 @@ var ACDLEditor = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -42061,6 +42629,7 @@ var ACDLEditor = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -42073,6 +42642,7 @@ var ACDLEditor = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -42081,7 +42651,9 @@ var ACDLEditor = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     /**
@@ -42146,9 +42718,11 @@ var ACDLEditor = (() => {
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
       const elseIfConditions = [];
       const elseIfBodies = [];
+      const elseIfComments = [];
       let elseBody = void 0;
+      let elseComments = void 0;
       while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        this.skipComments();
+        const branchComments = this.collectComments();
         const branch = this.consume();
         const type = this.resolveElseBranch(branch.value);
         if (type === "ElseIf") {
@@ -42164,6 +42738,7 @@ var ACDLEditor = (() => {
           this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
           elseIfConditions.push(eiCondTokens);
           elseIfBodies.push(eiBody);
+          elseIfComments.push(branchComments);
         } else if (type === "Else") {
           this.matchOptionalColon();
           openLine = this.peek().line;
@@ -42176,6 +42751,7 @@ var ACDLEditor = (() => {
           }
           this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
           elseBody = eBody;
+          if (branchComments.length) elseComments = branchComments;
           break;
         }
       }
@@ -42184,7 +42760,9 @@ var ACDLEditor = (() => {
         IfBody: ifBody,
         elseif: elseIfConditions,
         elseifBody: elseIfBodies,
-        elseBody
+        elseBody,
+        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
+        ...elseComments ? { elseComments } : {}
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.
@@ -42196,9 +42774,16 @@ var ACDLEditor = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -42212,7 +42797,7 @@ var ACDLEditor = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockOutsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockOutsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -42224,7 +42809,7 @@ var ACDLEditor = (() => {
             body.push(this.parseTopLevelBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockOutsideRole({ body });
+          defaultCase = defaultCaseBlockOutsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -42244,9 +42829,16 @@ var ACDLEditor = (() => {
       const cases = [];
       let defaultCase;
       while (true) {
-        this.skipComments();
-        this.skipSeparators();
-        if (this.atBlockEnd()) break;
+        const branchComments = [];
+        while (this.peek().type === "COMMENT" || this.peek().type === "SYMBOL" && this.peek().value === ";") {
+          const tok = this.consume();
+          if (tok.type === "COMMENT") branchComments.push(tok.value);
+        }
+        if (this.atBlockEnd()) {
+          const last = defaultCase ?? cases[cases.length - 1];
+          if (last) for (const text of branchComments) last.body.push(commentBlock({ text }));
+          break;
+        }
         const branch = this.peek();
         const kw = this.consume("KEYWORD").value;
         if (kw === "Case") {
@@ -42260,7 +42852,7 @@ var ACDLEditor = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Case body (line ${branch.line})`);
-          cases.push(caseBlockInsideRole({ match: matchTokens, body }));
+          cases.push(caseBlockInsideRole({ match: matchTokens, body, ...branchComments.length ? { comments: branchComments } : {} }));
         } else if (kw === "Default") {
           this.matchOptionalColon();
           const openLine = this.peek().line;
@@ -42272,7 +42864,7 @@ var ACDLEditor = (() => {
             body.push(this.parseRoleBuildingBlock());
           }
           this.consumeBlockClose(openLine, `Default body (line ${branch.line})`);
-          defaultCase = defaultCaseBlockInsideRole({ body });
+          defaultCase = defaultCaseBlockInsideRole({ body, ...branchComments.length ? { comments: branchComments } : {} });
         } else {
           throw new Error(`[${branch.line}:${branch.col}] Unexpected "${kw}" inside Switch: expected Case or Default`);
         }
@@ -42429,88 +43021,76 @@ const PROMPTS = {
 
   <!-- Standalone UI Logic -->
   <script>
-// Extract Parser and renderPrompts/renderPromptsSvg from the bundle
-const { Parser, renderPrompts, renderPromptsSvg } = ACDL;
+// Extract what we need from the bundle
+const {
+  BLOCKS_CSS, DEFAULT_WRAP_WIDTH, clampWrapWidth, escapeHtml, listRenderableBlocks,
+  pageFontFaceCss, renderBlockSvg, renderBlocksHtml, svgSize,
+} = ACDL;
 const { createEditor } = ACDLEditor;
 
 let editorView = null;
+let wrapWidth = DEFAULT_WRAP_WIDTH;
+let renderedBlocks = [];
 
-// --- Contract with the export <script> carried over from src/index.html ---
-// Its PDF export reads these globals; its width slider calls detectOverflow().
-window.ACDLParser = Parser;
-window.ACDLRenderSvg = renderPromptsSvg;
+// --- Contract with the export / width <script> carried over from src/index.html ---
 window.ACDLGetEditorView = function () { return editorView; };
+window.ACDLGetRenderedBlocks = function () { return renderedBlocks; };
+window.ACDLGetWrapWidth = function () { return wrapWidth; };
+window.ACDLSetWrapWidth = function (width) {
+  const w = clampWrapWidth(width);
+  if (w === wrapWidth) return;
+  wrapWidth = w;
+  doRender();
+};
+window.ACDLRenderBlockSvg = renderBlockSvg;
+window.ACDLSvgSize = svgSize;
 
-// Overflow detection is a no-op in the dev build too (see main-ui.ts); defined
-// here as a global so the retained width-slider handler does not throw.
-function detectOverflow() {}
-
-function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+// Page-level block styles + one @font-face pair for the inlined SVGs, from the
+// base64 fonts embedded at build time (same as main-ui.ts installBlockStyles).
+function installBlockStyles() {
+  if (document.getElementById("acdl-block-styles")) return;
+  const fonts = window.__ACDL_FONTS__ || {};
+  const regular = fonts.regular ? "data:font/truetype;base64," + fonts.regular : "/fonts/JetBrainsMono-Regular.ttf";
+  const bold = fonts.bold ? "data:font/truetype;base64," + fonts.bold : "/fonts/JetBrainsMono-Bold.ttf";
+  const style = document.createElement("style");
+  style.id = "acdl-block-styles";
+  style.textContent = pageFontFaceCss(regular, bold) + BLOCKS_CSS;
+  document.head.appendChild(style);
 }
 
-function enableCollapsibleBlocks() {
-  const headers = document.querySelectorAll(
-    ".role-message-header, " +
-    ".loop-block-outside-role-header, .loop-block-inside-role-header, " +
-    ".switch-block-outside-role-header, .switch-block-inside-role-header, " +
-    ".conditional-section-header"
-  );
-  headers.forEach((header) => {
-    const container = header.parentElement;
-    if (!container) return;
-    header.classList.add("collapsible-header");
-    const newHeader = header.cloneNode(true);
-    header.parentNode.replaceChild(newHeader, header);
-    newHeader.addEventListener("click", () => { container.classList.toggle("collapsed"); });
-  });
-}
-
-function detectWrappedComments(container) {
-  const blockWithComments = container.querySelectorAll('.block-with-comment');
-  blockWithComments.forEach(el => {
-    const comment = el.querySelector('.inline-comment, .comment');
-    if (comment) {
-      const lineHeight = parseFloat(getComputedStyle(comment).lineHeight) || 16;
-      if (comment.offsetHeight > lineHeight * 1.5) {
-        el.classList.add('comment-wrapped');
-      } else {
-        el.classList.remove('comment-wrapped');
-      }
-    }
-  });
-}
-
+// Every block is rendered with the SVG renderer at the wrap width and stacked
+// in file order: the same rendering as the VSCode extension's preview pane.
 function doRender() {
   if (!editorView) return;
   const input = editorView.state.doc.toString();
   const output = document.getElementById("output");
   if (!input.trim()) {
+    renderedBlocks = [];
     output.innerHTML = '<div class="info-msg">Enter ACDL code and click "Render Visualization"</div>';
     return;
   }
   try {
-    const parser = new Parser(input);
-    const ast = parser.parseFile();
-    const html = renderPrompts(ast);
-    output.innerHTML = html;
-    enableCollapsibleBlocks();
-    detectWrappedComments(output);
+    const blocks = listRenderableBlocks(input);
+    if (blocks.length === 0) throw new Error("No prompts or fragments found in file");
+    renderedBlocks = blocks;
+    output.innerHTML = renderBlocksHtml(blocks, wrapWidth);
   } catch (err) {
-    output.innerHTML = '<div class="error-msg">' + escapeHtml(err.message) + '</div>';
+    renderedBlocks = [];
+    output.innerHTML = '<div class="error-msg"><strong>Parsing Error:</strong> ' + escapeHtml(err.message || String(err)) + '</div>';
   }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   // NOTE: resize / collapse / width / export elements are handled by the
-  // export <script> carried over verbatim from src/index.html. This bootstrap
-  // only owns the editor, file input, example dropdown and render button.
+  // <script> carried over verbatim from src/index.html. This bootstrap only
+  // owns the editor, file input, example dropdown and render button.
   const promptSelect = document.getElementById("prompt-select");
   const editorContainer = document.getElementById("acdl-editor-container");
   const renderBtn = document.getElementById("render-btn");
-  const output = document.getElementById("output");
   const dropZone = document.getElementById("drop-zone");
   const fileInput = document.getElementById("acdl-upload");
+
+  installBlockStyles();
 
   // Initialize CodeMirror editor
   editorView = createEditor(editorContainer, "");
@@ -42575,12 +43155,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   renderBtn.addEventListener("click", doRender);
 
-  // ---------------------------------------------------------------------
-  // Resize, width-slider and PNG/PDF export are intentionally NOT wired up
-  // here. They live in the inline export <script> carried over verbatim
-  // from src/index.html so the standalone matches the dev build exactly.
-  // ---------------------------------------------------------------------
-
   // URL parameter handling for loading examples from links
   // Map example page parameter names to PROMPTS keys
   const EXAMPLE_MAP = {
@@ -42629,7 +43203,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
       let isResizing = false;
       let lastSidebarWidth = 420;
-      let lastOutputFlex = 1;
 
       // Resizer drag functionality
       resizer.addEventListener("mousedown", (e) => {
@@ -42684,43 +43257,48 @@ document.addEventListener("DOMContentLoaded", () => {
         restoreOutput.style.display = "none";
       });
 
-      // Width control functionality
+      // ---- Wrap width ------------------------------------------------------
+      // The wrap width (200–1000 px, default 800) is what the SVG renderer
+      // wraps content at, so changing it re-renders every block, exactly like
+      // the VSCode extension's preview. The slider shows the pending value
+      // while dragging and commits (re-renders) on release.
       const widthSlider = document.getElementById("width-slider");
       const widthInput = document.getElementById("width-input");
-      let currentWidth = 800; // Default width
+      const MIN_WIDTH = 200, MAX_WIDTH = 1000, STEP = 10;
 
-      function updateWidth(value) {
-        // Clamp value to valid range
-        value = Math.min(1000, Math.max(200, parseInt(value) || 800));
-        currentWidth = value;
+      function clampWidth(value) {
+        const w = parseInt(value, 10);
+        if (isNaN(w)) return window.ACDLGetWrapWidth();
+        return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w));
+      }
+      function showWidth(value) {
         widthSlider.value = value;
         widthInput.value = value;
-
-        // Apply width directly to all prompt and fragment containers via inline style
-        const containers = output.querySelectorAll('.prompt-container, .frag-def-container');
-        containers.forEach(el => {
-          el.style.maxWidth = value + 'px';
-        });
-
-        // Check for overflow after width change
-        detectOverflow(output);
+      }
+      function commitWidth(value) {
+        const w = clampWidth(value);
+        showWidth(w);
+        window.ACDLSetWrapWidth(w);
       }
 
-      widthSlider.addEventListener("input", (e) => updateWidth(e.target.value));
-      widthInput.addEventListener("change", (e) => updateWidth(e.target.value));
+      showWidth(window.ACDLGetWrapWidth());
+      widthSlider.addEventListener("input", (e) => { widthInput.value = e.target.value; });
+      widthSlider.addEventListener("change", (e) => commitWidth(e.target.value));
+      widthInput.addEventListener("change", (e) => commitWidth(e.target.value));
       widthInput.addEventListener("keyup", (e) => {
-        if (e.key === "Enter") updateWidth(e.target.value);
+        if (e.key === "Enter") commitWidth(e.target.value);
       });
 
       // +/- buttons for width adjustment
       const widthDecrease = document.getElementById("width-decrease");
       const widthIncrease = document.getElementById("width-increase");
-      const STEP = 10; // Width change per click
+      widthDecrease.addEventListener("click", () => commitWidth(window.ACDLGetWrapWidth() - STEP));
+      widthIncrease.addEventListener("click", () => commitWidth(window.ACDLGetWrapWidth() + STEP));
 
-      widthDecrease.addEventListener("click", () => updateWidth(currentWidth - STEP));
-      widthIncrease.addEventListener("click", () => updateWidth(currentWidth + STEP));
-
-      // Export functionality
+      // ---- Export ----------------------------------------------------------
+      // Every export goes through the SVG renderer at the wrap width, the same
+      // pipeline that draws the page (and the VSCode extension's preview), so
+      // PNG and PDF look exactly like what is on screen.
       const exportBtn = document.getElementById("export-btn");
       const exportMenu = document.getElementById("export-menu");
       const exportPng = document.getElementById("export-png");
@@ -42737,966 +43315,132 @@ document.addEventListener("DOMContentLoaded", () => {
         exportMenu.classList.remove("show");
       });
 
-      // Helper function to capture full content
-      async function captureFullContent() {
-        // Check if there's any content to capture
-        if (!output.querySelector(".prompt-container, .frag-def-container")) return null;
+      // Gap between stacked blocks (CSS px in a PNG, pt in a continuous PDF page).
+      const BLOCK_GAP = 24;
 
-        // Capture the entire output element to include all prompts and dividers
-        const content = output;
-
-        // Store original styles for all affected elements
-        const originalOutputStyle = output.style.cssText;
-        const originalContentStyle = content.style.cssText;
-        const originalWrapperStyle = outputWrapper.style.cssText;
-        const originalBodyStyle = document.body.style.cssText;
-
-        // Temporarily remove all constraints to allow full content measurement
-        output.style.overflow = "visible";
-        output.style.height = "auto";
-        output.style.maxHeight = "none";
-        output.style.position = "relative";
-        outputWrapper.style.overflow = "visible";
-        outputWrapper.style.height = "auto";
-        document.body.style.overflow = "visible";
-
-        // html2canvas doesn't render text inside inline-flex elements properly
-        // in certain nesting contexts (e.g. context-vars inside ForEach loops).
-        // Temporarily switch to inline-block for the capture.
-        const inlineFlexEls = content.querySelectorAll(".context-var, .template-block, .func-block, .expr-context-var, .frag-invocation");
-        const savedDisplays = [];
-        inlineFlexEls.forEach(el => {
-          savedDisplays.push(el.style.display);
-          el.style.display = "inline-block";
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error("Could not load rendered SVG"));
+          img.src = src;
         });
-
-        // Fix mark blocks - html2canvas has issues with absolute positioning
-        // Convert back to flex layout for capture
-        const markBlocks = content.querySelectorAll(".mark-block");
-        const savedMarkBlockStyles = [];
-        markBlocks.forEach(el => {
-          savedMarkBlockStyles.push(el.style.cssText);
-          el.style.display = "flex";
-          el.style.alignItems = "stretch";
-          el.style.paddingRight = "0";
-        });
-
-        const markBrackets = content.querySelectorAll(".mark-block-bracket");
-        const savedMarkBracketStyles = [];
-        markBrackets.forEach(el => {
-          savedMarkBracketStyles.push(el.style.cssText);
-          el.style.position = "relative";
-          el.style.right = "auto";
-          el.style.top = "auto";
-          el.style.bottom = "auto";
-          el.style.marginLeft = "8px";
-        });
-
-        const markContents = content.querySelectorAll(".mark-block-content");
-        const savedMarkContentStyles = [];
-        markContents.forEach(el => {
-          savedMarkContentStyles.push(el.style.cssText);
-          el.style.flex = "1";
-        });
-
-        // Fix time-index and other-index elements - html2canvas doesn't support CSS variables
-        // Apply inline styles directly for reliable rendering
-        const timeIndexEls = content.querySelectorAll(".time-index, .other-index");
-        const savedTimeIndexStyles = [];
-        timeIndexEls.forEach(el => {
-          savedTimeIndexStyles.push(el.style.cssText);
-          el.style.display = "inline";
-          el.style.color = "#0969da";
-          el.style.fontWeight = "700";
-          el.style.fontFamily = "'JetBrains Mono', 'SF Mono', monospace";
-        });
-
-        // Fix title to prevent wrapping
-        const titleH1s = content.querySelectorAll(".prompt-title h1, .frag-def-title h1");
-        const savedTitleStyles = [];
-        titleH1s.forEach(el => {
-          savedTitleStyles.push(el.style.cssText);
-          el.style.whiteSpace = "nowrap";
-        });
-
-        // html2canvas misrenders ::before pseudo-elements when display is
-        // inline-block instead of inline-flex (the diamond loses flex
-        // alignment and appears as a misplaced dot). Inject a temporary
-        // style that corrects the positioning for the capture.
-        const exportFixStyle = document.createElement("style");
-        exportFixStyle.textContent = `
-          .template-block::before {
-            vertical-align: middle;
-            line-height: 1;
-            position: relative;
-            top: -1px;
-          }
-        `;
-        document.head.appendChild(exportFixStyle);
-
-        // Remove max-width constraints on containers to allow natural sizing
-        const containers = content.querySelectorAll('.prompt-container, .frag-def-container');
-        const savedContainerStyles = [];
-        containers.forEach(el => {
-          savedContainerStyles.push(el.style.cssText);
-          el.style.maxWidth = 'none';
-          el.style.width = 'auto';
-        });
-
-        // Step 1: Hide comments and set wide container to measure natural line widths
-        const comments = content.querySelectorAll('.comment, .inline-comment');
-        comments.forEach(c => c.style.display = 'none');
-
-        // Force layout recalculation
-        content.offsetHeight;
-
-        // Find the widest line of content (not the container width)
-        const widestLineWidth = findWidestLineWidth(content);
-
-        // Add padding for the prompt-container's border, padding, and breathing room
-        const contentWidthWithoutComments = Math.ceil(widestLineWidth) + 60; // Account for padding/borders
-
-        // Step 2: Restore comments and measure actual content width with comments
-        comments.forEach(c => c.style.display = '');
-
-        // Force layout recalculation with comments visible
-        content.offsetHeight;
-
-        // Measure the actual width of content including comments
-        let actualContentWidth = 0;
-        containers.forEach(el => {
-          const rect = el.getBoundingClientRect();
-          actualContentWidth = Math.max(actualContentWidth, rect.width);
-        });
-
-        // Cap the width to be at most 10px wider than the actual content
-        const constrainedWidth = Math.min(currentWidth, Math.ceil(actualContentWidth) + 10);
-
-        // Set container widths to match the live preview (just max-width, not fixed width)
-        containers.forEach(el => {
-          el.style.width = constrainedWidth + 'px';
-            el.style.maxWidth = constrainedWidth + 'px';
-        });
-        content.style.setProperty('--prompt-width', constrainedWidth + 'px');
-
-        // For each block-with-comment, calculate available width for comment
-        // so it wraps within remaining space (staying to the right of content)
-        const blockWithComments = content.querySelectorAll('.block-with-comment');
-        const savedBlockStyles = [];
-        const savedCommentStyles = [];
-        blockWithComments.forEach(el => {
-            savedBlockStyles.push({ el, style: el.style.cssText, hadClass: el.classList.contains('comment-wrapped') });
-            const mainContent = el.firstElementChild;
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (mainContent && comment) {
-                savedCommentStyles.push({ el: comment, style: comment.style.cssText });
-                const mainWidth = mainContent.getBoundingClientRect().width;
-                // Match HTML's natural flex layout so the export wraps the same
-                // way as the live preview. Overhead = container padding-left +
-                // border-left (10 + 1) + role-body-block padding-x (2 * 6) +
-                // block-with-comment gap (4) = 27 px. Cap at the CSS max-width
-                // from .comment / .inline-comment (350 px) so we never give the
-                // comment more room than CSS would.
-                const CSS_COMMENT_MAX = 350;
-                const availableForComment = constrainedWidth - 27 - mainWidth;
-                const commentMaxWidth = Math.max(80, Math.min(availableForComment, CSS_COMMENT_MAX));
-                comment.style.maxWidth = commentMaxWidth + 'px';
-                comment.style.minWidth = '0';
-                comment.style.flex = '0 1 auto';
-                comment.style.whiteSpace = 'normal';
-                comment.style.overflowWrap = 'break-word';
-            }
-        });
-
-        // Force layout recalculation with constrained width
-        content.offsetHeight;
-
-        // Detect wrapped comments and add class for top alignment
-        blockWithComments.forEach(el => {
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (comment) {
-                const lineHeight = parseFloat(getComputedStyle(comment).lineHeight) || 16;
-                if (comment.offsetHeight > lineHeight * 1.5) {
-                    el.classList.add('comment-wrapped');
-                } else {
-                    el.classList.remove('comment-wrapped');
-                }
-            }
-        });
-
-        // Step 3: Calculate actual content bounds (not the full container size)
-        const contentElements = content.querySelectorAll('.prompt-container, .frag-def-container, .prompt-divider');
-        const contentRect = content.getBoundingClientRect();
-        let contentMinLeft = Infinity;
-        let contentMinTop = Infinity;
-        let contentMaxRight = 0;
-        let contentMaxBottom = 0;
-
-        contentElements.forEach(el => {
-          const rect = el.getBoundingClientRect();
-          contentMinLeft = Math.min(contentMinLeft, rect.left - contentRect.left);
-          contentMinTop = Math.min(contentMinTop, rect.top - contentRect.top);
-          contentMaxRight = Math.max(contentMaxRight, rect.right - contentRect.left);
-          contentMaxBottom = Math.max(contentMaxBottom, rect.bottom - contentRect.top);
-        });
-
-        // Calculate content dimensions
-        const contentWidth = contentMaxRight - contentMinLeft;
-        const contentHeight = contentMaxBottom - contentMinTop;
-
-        // Use the actual content bounds (or fallback to scrollWidth if no content found)
-        const fullWidth = contentWidth > 0 ? contentWidth : content.scrollWidth;
-        const fullHeight = contentHeight > 0 ? contentHeight : content.scrollHeight;
-
-        // Add 4px padding on each side
-        const captureWidth = Math.ceil(fullWidth) + 8;
-        const captureHeight = Math.ceil(fullHeight) + 8;
-
-        // Calculate offset to start capture at content (minus 4px padding)
-        const captureX = contentMinLeft !== Infinity ? contentMinLeft - 4 : 0;
-        const captureY = contentMinTop !== Infinity ? contentMinTop - 4 : 0;
-
-        try {
-          // Render the full content area first
-          const fullCanvas = await html2canvas(content, {
-            backgroundColor: "#ffffff",
-            scale: window.devicePixelRatio * 2 || 3,
-            useCORS: true,
-            logging: false,
-            allowTaint: true,
-            imageTimeout: 0,
-            // Ensure styles are cloned properly
-            onclone: (clonedDoc) => {
-              // Copy all stylesheets to the cloned document
-              const styles = document.querySelectorAll('link[rel="stylesheet"], style');
-              styles.forEach(style => {
-                clonedDoc.head.appendChild(style.cloneNode(true));
-              });
-            }
-          });
-
-          // Now crop the canvas to the content bounds
-          const scale = window.devicePixelRatio * 2 || 3;
-          const cropX = Math.max(0, Math.floor(captureX * scale));
-          const cropY = Math.max(0, Math.floor(captureY * scale));
-          const cropWidth = Math.ceil(captureWidth * scale);
-          const cropHeight = Math.ceil(captureHeight * scale);
-
-          // Create a new canvas with just the cropped region
-          const canvas = document.createElement('canvas');
-          canvas.width = cropWidth;
-          canvas.height = cropHeight;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, cropWidth, cropHeight);
-          ctx.drawImage(fullCanvas, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
-
-          return canvas;
-        } finally {
-          // Restore inline-flex display on captured elements
-          inlineFlexEls.forEach((el, i) => {
-            el.style.display = savedDisplays[i];
-          });
-
-          // Restore mark block styles
-          markBlocks.forEach((el, i) => {
-            el.style.cssText = savedMarkBlockStyles[i];
-          });
-          markBrackets.forEach((el, i) => {
-            el.style.cssText = savedMarkBracketStyles[i];
-          });
-          markContents.forEach((el, i) => {
-            el.style.cssText = savedMarkContentStyles[i];
-          });
-
-          // Restore block-with-comment styles and classes
-          savedBlockStyles.forEach(({ el, style, hadClass }) => {
-            el.style.cssText = style;
-            if (hadClass) {
-              el.classList.add('comment-wrapped');
-            } else {
-              el.classList.remove('comment-wrapped');
-            }
-          });
-
-          // Restore comment styles
-          savedCommentStyles.forEach(({ el, style }) => {
-            el.style.cssText = style;
-          });
-
-          // Restore time-index and other-index styles
-          timeIndexEls.forEach((el, i) => {
-            el.style.cssText = savedTimeIndexStyles[i];
-          });
-
-          // Restore title styles
-          titleH1s.forEach((el, i) => {
-            el.style.cssText = savedTitleStyles[i];
-          });
-
-          // Restore container styles
-          containers.forEach((el, i) => {
-            el.style.cssText = savedContainerStyles[i];
-          });
-
-          // Remove the temporary export fix style
-          exportFixStyle.remove();
-
-          // Restore original styles
-          output.style.cssText = originalOutputStyle;
-          content.style.cssText = originalContentStyle;
-          outputWrapper.style.cssText = originalWrapperStyle;
-          document.body.style.cssText = originalBodyStyle;
-        }
       }
 
-      // Helper to capture a single prompt container
-      async function captureSinglePrompt(promptContainer) {
-        // Store original styles
-        const originalOutputStyle = output.style.cssText;
-        const originalWrapperStyle = outputWrapper.style.cssText;
-        const originalBodyStyle = document.body.style.cssText;
-
-        // Temporarily remove all constraints
-        output.style.overflow = "visible";
-        output.style.height = "auto";
-        output.style.maxHeight = "none";
-        output.style.position = "relative";
-        outputWrapper.style.overflow = "visible";
-        outputWrapper.style.height = "auto";
-        document.body.style.overflow = "visible";
-
-        // Fix inline-flex elements
-        const inlineFlexEls = promptContainer.querySelectorAll(".context-var, .template-block, .func-block, .expr-context-var, .frag-invocation");
-        const savedDisplays = [];
-        inlineFlexEls.forEach(el => {
-          savedDisplays.push(el.style.display);
-          el.style.display = "inline-block";
-        });
-
-        // Fix mark blocks
-        const markBlocks = promptContainer.querySelectorAll(".mark-block");
-        const savedMarkBlockStyles = [];
-        markBlocks.forEach(el => {
-          savedMarkBlockStyles.push(el.style.cssText);
-          el.style.display = "flex";
-          el.style.alignItems = "stretch";
-          el.style.paddingRight = "0";
-        });
-
-        const markBrackets = promptContainer.querySelectorAll(".mark-block-bracket");
-        const savedMarkBracketStyles = [];
-        markBrackets.forEach(el => {
-          savedMarkBracketStyles.push(el.style.cssText);
-          el.style.position = "relative";
-          el.style.right = "auto";
-          el.style.top = "auto";
-          el.style.bottom = "auto";
-          el.style.marginLeft = "8px";
-        });
-
-        const markContents = promptContainer.querySelectorAll(".mark-block-content");
-        const savedMarkContentStyles = [];
-        markContents.forEach(el => {
-          savedMarkContentStyles.push(el.style.cssText);
-          el.style.flex = "1";
-        });
-
-        // Fix time-index elements
-        const timeIndexEls = promptContainer.querySelectorAll(".time-index, .other-index");
-        const savedTimeIndexStyles = [];
-        timeIndexEls.forEach(el => {
-          savedTimeIndexStyles.push(el.style.cssText);
-          el.style.display = "inline";
-          el.style.color = "#0969da";
-          el.style.fontWeight = "700";
-          el.style.fontFamily = "'JetBrains Mono', 'SF Mono', monospace";
-        });
-
-        // Fix title
-        const titleH1 = promptContainer.querySelector(".prompt-title h1, .frag-def-title h1");
-        const savedTitleStyle = titleH1 ? titleH1.style.cssText : "";
-        if (titleH1) {
-          titleH1.style.whiteSpace = "nowrap";
-        }
-
-        // Add export fix style
-        const exportFixStyle = document.createElement("style");
-        exportFixStyle.textContent = `
-          .template-block::before {
-            vertical-align: middle;
-            line-height: 1;
-            position: relative;
-            top: -1px;
+      // Render each block to a self-contained SVG (fonts embedded) and draw it
+      // onto a canvas at `scale` device pixels per CSS pixel.
+      async function rasterizeBlocks(blocks, scale) {
+        const wrapWidth = window.ACDLGetWrapWidth();
+        const items = [];
+        for (let i = 0; i < blocks.length; i++) {
+          const svg = window.ACDLRenderBlockSvg(blocks[i], wrapWidth);
+          const { width: w, height: h } = window.ACDLSvgSize(svg);
+          const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          try {
+            const img = await loadImage(url);
+            // Cap so very tall blocks stay within canvas limits.
+            const s = Math.max(1, Math.min(scale || 4, 16000 / Math.max(w, h)));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.ceil(w * s);
+            canvas.height = Math.ceil(h * s);
+            const ctx = canvas.getContext("2d");
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            items.push({ index: i, canvas, width: w, height: h });
+          } finally {
+            URL.revokeObjectURL(url);
           }
-        `;
-        document.head.appendChild(exportFixStyle);
-
-        // Remove max-width constraints to allow natural sizing
-        const savedContainerStyle = promptContainer.style.cssText;
-        promptContainer.style.maxWidth = 'none';
-        promptContainer.style.width = 'auto';
-
-        // Step 1: Hide comments and set wide container to measure natural line widths
-        const comments = promptContainer.querySelectorAll('.comment, .inline-comment');
-        comments.forEach(c => c.style.display = 'none');
-
-        // Force layout recalculation
-        promptContainer.offsetHeight;
-
-        // Find the widest line of content (not the container width)
-        const widestLineWidth = findWidestLineWidth(promptContainer);
-
-        // Add padding for the prompt-container's border, padding, and breathing room
-        const contentWidthWithoutComments = Math.ceil(widestLineWidth) + 60; // Account for padding/borders
-
-        // Step 2: Restore comments and measure actual content width with comments
-        comments.forEach(c => c.style.display = '');
-
-        // Force layout recalculation with comments visible
-        promptContainer.offsetHeight;
-
-        // Measure the actual width of content including comments
-        const actualContentWidth = promptContainer.getBoundingClientRect().width;
-
-        // Cap the width to be at most 10px wider than the actual content
-        const constrainedWidth = Math.min(currentWidth, Math.ceil(actualContentWidth) + 10);
-        promptContainer.style.maxWidth = constrainedWidth + 'px';
-
-        // For each block-with-comment, calculate available width for comment
-        const blockWithComments = promptContainer.querySelectorAll('.block-with-comment');
-        const savedBlockStyles = [];
-        const savedCommentStyles = [];
-        blockWithComments.forEach(el => {
-            savedBlockStyles.push({ el, style: el.style.cssText, hadClass: el.classList.contains('comment-wrapped') });
-            const mainContent = el.firstElementChild;
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (mainContent && comment) {
-                savedCommentStyles.push({ el: comment, style: comment.style.cssText });
-                const mainWidth = mainContent.getBoundingClientRect().width;
-                // Match HTML's natural flex layout so the export wraps the same
-                // way as the live preview. Overhead = container padding-left +
-                // border-left (10 + 1) + role-body-block padding-x (2 * 6) +
-                // block-with-comment gap (4) = 27 px. Cap at the CSS max-width
-                // from .comment / .inline-comment (350 px) so we never give the
-                // comment more room than CSS would.
-                const CSS_COMMENT_MAX = 350;
-                const availableForComment = constrainedWidth - 27 - mainWidth;
-                const commentMaxWidth = Math.max(80, Math.min(availableForComment, CSS_COMMENT_MAX));
-                comment.style.maxWidth = commentMaxWidth + 'px';
-                comment.style.minWidth = '0';
-                comment.style.flex = '0 1 auto';
-                comment.style.whiteSpace = 'normal';
-                comment.style.overflowWrap = 'break-word';
-            }
-        });
-
-        // Force layout recalculation with constrained width
-        promptContainer.offsetHeight;
-
-        // Detect wrapped comments and add class for top alignment
-        blockWithComments.forEach(el => {
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (comment) {
-                const lineHeight = parseFloat(getComputedStyle(comment).lineHeight) || 16;
-                if (comment.offsetHeight > lineHeight * 1.5) {
-                    el.classList.add('comment-wrapped');
-                } else {
-                    el.classList.remove('comment-wrapped');
-                }
-            }
-        });
-
-        // Step 3: Get actual content bounds
-        const containerRect = promptContainer.getBoundingClientRect();
-        const fullWidth = containerRect.width;
-        const fullHeight = containerRect.height;
-
-        // Add 4px padding on each side
-        const captureWidth = Math.ceil(fullWidth) + 8;
-        const captureHeight = Math.ceil(fullHeight) + 8;
-
-        try {
-          const canvas = await html2canvas(promptContainer, {
-            backgroundColor: "#ffffff",
-            scale: window.devicePixelRatio * 2 || 3,
-            useCORS: true,
-            logging: false,
-            width: captureWidth,
-            height: captureHeight,
-            windowWidth: captureWidth,
-            windowHeight: captureHeight,
-            scrollX: 0,
-            scrollY: 0,
-            x: 0,
-            y: 0,
-            allowTaint: true,
-            imageTimeout: 0,
-            onclone: (clonedDoc) => {
-              // Copy all stylesheets to the cloned document
-              const styles = document.querySelectorAll('link[rel="stylesheet"], style');
-              styles.forEach(style => {
-                clonedDoc.head.appendChild(style.cloneNode(true));
-              });
-              // Re-apply max-width to cloned container to match the slider
-              const clonedContainers = clonedDoc.querySelectorAll('.prompt-container, .frag-def-container');
-              clonedContainers.forEach(el => {
-                el.style.width = constrainedWidth + 'px';
-            el.style.maxWidth = constrainedWidth + 'px';
-              });
-            }
-          });
-          return canvas;
-        } finally {
-          // Restore all styles
-          inlineFlexEls.forEach((el, i) => { el.style.display = savedDisplays[i]; });
-          markBlocks.forEach((el, i) => { el.style.cssText = savedMarkBlockStyles[i]; });
-          markBrackets.forEach((el, i) => { el.style.cssText = savedMarkBracketStyles[i]; });
-          markContents.forEach((el, i) => { el.style.cssText = savedMarkContentStyles[i]; });
-          timeIndexEls.forEach((el, i) => { el.style.cssText = savedTimeIndexStyles[i]; });
-          savedBlockStyles.forEach(({ el, style, hadClass }) => { el.style.cssText = style; if (hadClass) el.classList.add('comment-wrapped'); else el.classList.remove('comment-wrapped'); });
-          savedCommentStyles.forEach(({ el, style }) => { el.style.cssText = style; });
-          if (titleH1) { titleH1.style.cssText = savedTitleStyle; }
-          promptContainer.style.cssText = savedContainerStyle;
-          exportFixStyle.remove();
-          if (document.getElementById('export-width-override')) {
-            document.getElementById('export-width-override').remove();
-          }
-          output.style.cssText = originalOutputStyle;
-          outputWrapper.style.cssText = originalWrapperStyle;
-          document.body.style.cssText = originalBodyStyle;
         }
+        return items;
       }
 
-      // Helper to find the widest line of content (excluding comments)
-      function findWidestLineWidth(container) {
-        // Collect all elements that represent "lines" of content
-        const lineElements = [];
-
-        // Prompt and fragment titles
-        container.querySelectorAll('.prompt-title h1, .frag-def-title h1').forEach(el => lineElements.push(el));
-
-        // Role body blocks - each child is a line
-        container.querySelectorAll('.role-body-block').forEach(block => {
-          // Get direct children (excluding nested structures)
-          Array.from(block.children).forEach(child => {
-            // For block-with-comment, we only measure the main content (first child)
-            if (child.classList.contains('block-with-comment')) {
-              const mainContent = child.firstElementChild;
-              if (mainContent) lineElements.push(mainContent);
-            } else if (!child.classList.contains('comment') && !child.classList.contains('inline-comment')) {
-              lineElements.push(child);
-            }
-          });
-        });
-
-        // Control flow headers
-        container.querySelectorAll('.loop-block-outside-role-header, .loop-block-inside-role-header, .conditional-block-outside-role-header, .conditional-section-header, .switch-block-outside-role-header, .switch-block-inside-role-header, .switch-case-header, .switch-default-header').forEach(el => lineElements.push(el));
-
-        // Name definitions
-        container.querySelectorAll('.name-def').forEach(el => lineElements.push(el));
-
-        // End blocks
-        container.querySelectorAll('.end-block').forEach(el => lineElements.push(el));
-
-        // Label starts/ends
-        container.querySelectorAll('.label-start, .label-end').forEach(el => lineElements.push(el));
-
-        // Find the widest element
-        let maxWidth = 0;
-        lineElements.forEach(el => {
-          const rect = el.getBoundingClientRect();
-          if (rect.width > maxWidth) maxWidth = rect.width;
-        });
-
-        return maxWidth;
-      }
-
-      // Helper to capture all content (entire output)
-      async function captureAllContent() {
-        if (!output.querySelector(".prompt-container, .frag-def-container")) return null;
-
-        // Store original styles
-        const originalOutputStyle = output.style.cssText;
-        const originalWrapperStyle = outputWrapper.style.cssText;
-        const originalBodyStyle = document.body.style.cssText;
-
-        // Temporarily remove all constraints
-        output.style.overflow = "visible";
-        output.style.height = "auto";
-        output.style.maxHeight = "none";
-        output.style.position = "relative";
-        outputWrapper.style.overflow = "visible";
-        outputWrapper.style.height = "auto";
-        document.body.style.overflow = "visible";
-
-        // Fix inline-flex elements
-        const inlineFlexEls = output.querySelectorAll(".context-var, .template-block, .func-block, .expr-context-var, .frag-invocation");
-        const savedDisplays = [];
-        inlineFlexEls.forEach(el => {
-          savedDisplays.push(el.style.display);
-          el.style.display = "inline-block";
-        });
-
-        // Fix mark blocks
-        const markBlocks = output.querySelectorAll(".mark-block");
-        const savedMarkBlockStyles = [];
-        markBlocks.forEach(el => {
-          savedMarkBlockStyles.push(el.style.cssText);
-          el.style.display = "flex";
-          el.style.alignItems = "stretch";
-          el.style.paddingRight = "0";
-        });
-
-        const markBrackets = output.querySelectorAll(".mark-block-bracket");
-        const savedMarkBracketStyles = [];
-        markBrackets.forEach(el => {
-          savedMarkBracketStyles.push(el.style.cssText);
-          el.style.position = "relative";
-          el.style.right = "auto";
-          el.style.top = "auto";
-          el.style.bottom = "auto";
-          el.style.marginLeft = "8px";
-        });
-
-        const markContents = output.querySelectorAll(".mark-block-content");
-        const savedMarkContentStyles = [];
-        markContents.forEach(el => {
-          savedMarkContentStyles.push(el.style.cssText);
-          el.style.flex = "1";
-        });
-
-        // Fix time-index elements
-        const timeIndexEls = output.querySelectorAll(".time-index, .other-index");
-        const savedTimeIndexStyles = [];
-        timeIndexEls.forEach(el => {
-          savedTimeIndexStyles.push(el.style.cssText);
-          el.style.display = "inline";
-          el.style.color = "#0969da";
-          el.style.fontWeight = "700";
-          el.style.fontFamily = "'JetBrains Mono', 'SF Mono', monospace";
-        });
-
-        // Fix titles
-        const titleH1s = output.querySelectorAll(".prompt-title h1, .frag-def-title h1");
-        const savedTitleStyles = [];
-        titleH1s.forEach(el => {
-          savedTitleStyles.push(el.style.cssText);
-          el.style.whiteSpace = "nowrap";
-        });
-
-        // Fix end-dashed-line - html2canvas doesn't render repeating-linear-gradient
-        // Convert to border-bottom dashed style
-        const endDashedLines = output.querySelectorAll(".end-dashed-line");
-        const savedEndDashedLineStyles = [];
-        endDashedLines.forEach(el => {
-          savedEndDashedLineStyles.push(el.style.cssText);
-          el.style.background = "none";
-          el.style.height = "0";
-          el.style.borderBottom = "1px dashed #6e7781";
-          el.style.alignSelf = "center";
-        });
-
-        // Add export fix style
-        const exportFixStyle = document.createElement("style");
-        exportFixStyle.textContent = `
-          .template-block::before {
-            vertical-align: middle;
-            line-height: 1;
-            position: relative;
-            top: -1px;
-          }
-        `;
-        document.head.appendChild(exportFixStyle);
-
-        // Remove max-width constraints on containers to allow natural sizing
-        const containers = output.querySelectorAll('.prompt-container, .frag-def-container');
-        const savedContainerStyles = [];
-        containers.forEach(el => {
-          savedContainerStyles.push(el.style.cssText);
-          el.style.maxWidth = 'none';
-          el.style.width = 'auto';
-        });
-
-        // Step 1: Hide comments and set wide container to measure natural line widths
-        const comments = output.querySelectorAll('.comment, .inline-comment');
-        comments.forEach(c => c.style.display = 'none');
-
-        // Force layout recalculation
-        output.offsetHeight;
-
-        // Find the widest line of content (not the container width)
-        const widestLineWidth = findWidestLineWidth(output);
-
-        // Add padding for the prompt-container's border, padding, and breathing room
-        const contentWidthWithoutComments = Math.ceil(widestLineWidth) + 60; // Account for padding/borders
-
-        // Step 2: Restore comments and measure actual content width with comments
-        comments.forEach(c => c.style.display = '');
-
-        // Force layout recalculation with comments visible
-        output.offsetHeight;
-
-        // Measure the actual width of content including comments
-        // Check both block-with-comment elements and the prompt containers themselves
-        let actualContentWidth = 0;
-        containers.forEach(el => {
-          const rect = el.getBoundingClientRect();
-          actualContentWidth = Math.max(actualContentWidth, rect.width);
-        });
-
-        // Cap the width to be at most 10px wider than the actual content
-        const savedOutputWidth = output.style.width;
-        const constrainedWidth = Math.min(currentWidth, Math.ceil(actualContentWidth) + 10);
-
-        // Add a style element to FORCE the width with !important
-        const widthOverrideStyle = document.createElement('style');
-        widthOverrideStyle.id = 'export-width-override';
-        widthOverrideStyle.textContent = `.prompt-container { width: ${constrainedWidth}px !important; max-width: ${constrainedWidth}px !important; }`;
-        document.head.appendChild(widthOverrideStyle);
-
-        // Also set inline styles as backup
-        containers.forEach(el => {
-          el.style.width = constrainedWidth + 'px';
-          el.style.maxWidth = constrainedWidth + 'px';
-        });
-        output.style.setProperty('--prompt-width', constrainedWidth + 'px');
-
-        // For each block-with-comment, calculate available width for comment
-        const blockWithComments = output.querySelectorAll('.block-with-comment');
-        const savedBlockStyles = [];
-        const savedCommentStyles = [];
-        blockWithComments.forEach(el => {
-            savedBlockStyles.push({ el, style: el.style.cssText, hadClass: el.classList.contains('comment-wrapped') });
-            const mainContent = el.firstElementChild;
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (mainContent && comment) {
-                savedCommentStyles.push({ el: comment, style: comment.style.cssText });
-                const mainWidth = mainContent.getBoundingClientRect().width;
-                // Match HTML's natural flex layout so the export wraps the same
-                // way as the live preview. Overhead = container padding-left +
-                // border-left (10 + 1) + role-body-block padding-x (2 * 6) +
-                // block-with-comment gap (4) = 27 px. Cap at the CSS max-width
-                // from .comment / .inline-comment (350 px) so we never give the
-                // comment more room than CSS would.
-                const CSS_COMMENT_MAX = 350;
-                const availableForComment = constrainedWidth - 27 - mainWidth;
-                const commentMaxWidth = Math.max(80, Math.min(availableForComment, CSS_COMMENT_MAX));
-                comment.style.maxWidth = commentMaxWidth + 'px';
-                comment.style.minWidth = '0';
-                comment.style.flex = '0 1 auto';
-                comment.style.whiteSpace = 'normal';
-                comment.style.overflowWrap = 'break-word';
-            }
-        });
-
-        // Force layout recalculation with constrained width
-        output.offsetHeight;
-
-        // Detect wrapped comments and add class for top alignment
-        blockWithComments.forEach(el => {
-            const comment = el.querySelector('.inline-comment, .comment');
-            if (comment) {
-                const lineHeight = parseFloat(getComputedStyle(comment).lineHeight) || 16;
-                if (comment.offsetHeight > lineHeight * 1.5) {
-                    el.classList.add('comment-wrapped');
-                } else {
-                    el.classList.remove('comment-wrapped');
-                }
-            }
-        });
-
-        // Step 3: Calculate actual content bounds (not the full container size)
-        const contentElements = output.querySelectorAll('.prompt-container, .frag-def-container, .prompt-divider');
-        const outputRect = output.getBoundingClientRect();
-        let contentMinLeft = Infinity;
-        let contentMinTop = Infinity;
-        let contentMaxRight = 0;
-        let contentMaxBottom = 0;
-
-        contentElements.forEach(el => {
-          const rect = el.getBoundingClientRect();
-          contentMinLeft = Math.min(contentMinLeft, rect.left - outputRect.left);
-          contentMinTop = Math.min(contentMinTop, rect.top - outputRect.top);
-          contentMaxRight = Math.max(contentMaxRight, rect.right - outputRect.left);
-          contentMaxBottom = Math.max(contentMaxBottom, rect.bottom - outputRect.top);
-        });
-
-        // Calculate content dimensions
-        const contentWidth = contentMaxRight - contentMinLeft;
-        const contentHeight = contentMaxBottom - contentMinTop;
-
-        // Use the actual content bounds (or fallback to scrollWidth if no content found)
-        const fullWidth = contentWidth > 0 ? contentWidth : output.scrollWidth;
-        const fullHeight = contentHeight > 0 ? contentHeight : output.scrollHeight;
-
-        // Add 4px padding on each side
-        const captureWidth = Math.ceil(fullWidth) + 8;
-        const captureHeight = Math.ceil(fullHeight) + 8;
-
-        // Calculate offset to start capture at content (minus 4px padding)
-        const captureX = contentMinLeft !== Infinity ? contentMinLeft - 4 : 0;
-        const captureY = contentMinTop !== Infinity ? contentMinTop - 4 : 0;
-
-        try {
-          // Render the full output area first
-          const fullCanvas = await html2canvas(output, {
-            backgroundColor: "#ffffff",
-            scale: window.devicePixelRatio * 2 || 3,
-            useCORS: true,
-            logging: false,
-            allowTaint: true,
-            imageTimeout: 0,
-            onclone: (clonedDoc) => {
-              // Copy all stylesheets to the cloned document
-              const styles = document.querySelectorAll('link[rel="stylesheet"], style');
-              styles.forEach(style => {
-                clonedDoc.head.appendChild(style.cloneNode(true));
-              });
-              // Re-apply max-width to cloned containers to ensure they match the slider
-              const clonedContainers = clonedDoc.querySelectorAll('.prompt-container, .frag-def-container');
-              clonedContainers.forEach(el => {
-                el.style.width = constrainedWidth + 'px';
-                el.style.maxWidth = constrainedWidth + 'px';
-              });
-            }
-          });
-
-          // Now crop the canvas to the content bounds
-          const scale = window.devicePixelRatio * 2 || 3;
-          const cropX = Math.max(0, Math.floor(captureX * scale));
-          const cropY = Math.max(0, Math.floor(captureY * scale));
-          const cropWidth = Math.ceil(captureWidth * scale);
-          const cropHeight = Math.ceil(captureHeight * scale);
-
-          // Create a new canvas with just the cropped region
-          const canvas = document.createElement('canvas');
-          canvas.width = cropWidth;
-          canvas.height = cropHeight;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, cropWidth, cropHeight);
-          ctx.drawImage(fullCanvas, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
-
-          return canvas;
-        } finally {
-          // Restore all styles
-          inlineFlexEls.forEach((el, i) => { el.style.display = savedDisplays[i]; });
-          markBlocks.forEach((el, i) => { el.style.cssText = savedMarkBlockStyles[i]; });
-          markBrackets.forEach((el, i) => { el.style.cssText = savedMarkBracketStyles[i]; });
-          markContents.forEach((el, i) => { el.style.cssText = savedMarkContentStyles[i]; });
-          timeIndexEls.forEach((el, i) => { el.style.cssText = savedTimeIndexStyles[i]; });
-          titleH1s.forEach((el, i) => { el.style.cssText = savedTitleStyles[i]; });
-          endDashedLines.forEach((el, i) => { el.style.cssText = savedEndDashedLineStyles[i]; });
-          containers.forEach((el, i) => { el.style.cssText = savedContainerStyles[i]; });
-          savedBlockStyles.forEach(({ el, style, hadClass }) => { el.style.cssText = style; if (hadClass) el.classList.add('comment-wrapped'); else el.classList.remove('comment-wrapped'); });
-          savedCommentStyles.forEach(({ el, style }) => { el.style.cssText = style; });
-          exportFixStyle.remove();
-          if (document.getElementById('export-width-override')) {
-            document.getElementById('export-width-override').remove();
-          }
-          output.style.cssText = originalOutputStyle;
-          outputWrapper.style.cssText = originalWrapperStyle;
-          document.body.style.cssText = originalBodyStyle;
+      // Stack several rasters into one tall image.
+      function stitchItems(items) {
+        const first = items[0].canvas;
+        const scale = first.width / items[0].width;
+        const gap = Math.round(BLOCK_GAP * scale);
+        const w = Math.max(...items.map((it) => it.canvas.width));
+        const h = items.reduce((sum, it) => sum + it.canvas.height, 0) + gap * (items.length - 1);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        let y = 0;
+        for (const it of items) {
+          ctx.drawImage(it.canvas, 0, y);
+          y += it.canvas.height + gap;
         }
+        return canvas;
       }
 
-      // Export as PNG
+      function blocksToExport() {
+        const blocks = window.ACDLGetRenderedBlocks ? window.ACDLGetRenderedBlocks() : [];
+        if (!blocks || blocks.length === 0) {
+          alert("No visualization to export. Please render a prompt first.");
+          return null;
+        }
+        return blocks;
+      }
+
+      // Export as PNG: every block, stacked into one image (scale 2, like the
+      // extension's PNG export).
       exportPng.addEventListener("click", async () => {
         exportMenu.classList.remove("show");
-
-        if (!output.querySelector(".prompt-container, .frag-def-container")) {
-          alert("No visualization to export. Please render a prompt first.");
-          return;
-        }
+        const blocks = blocksToExport();
+        if (!blocks) return;
 
         exportBtn.classList.add("loading");
-
         try {
-          const canvas = await captureAllContent();
-          if (!canvas) throw new Error("Failed to capture content");
-
+          const items = await rasterizeBlocks(blocks, 2);
+          const canvas = items.length > 1 ? stitchItems(items) : items[0].canvas;
           const link = document.createElement("a");
           link.download = "acdl-visualization.png";
           link.href = canvas.toDataURL("image/png");
           link.click();
         } catch (error) {
           console.error("Export failed:", error);
-          alert("Failed to export PNG. Please try again.");
+          alert("Failed to export PNG: " + error.message);
         } finally {
           exportBtn.classList.remove("loading");
         }
       });
 
-      // Export as PDF using SVG rendering
+      // Export as PDF: one page per block. Pages are max(A4 width, widest
+      // block) wide, with one scale factor for the whole document so blocks
+      // keep their relative sizes (the extension's PDF export does the same).
       exportPdf.addEventListener("click", async () => {
         exportMenu.classList.remove("show");
-
-        const editorView = window.ACDLGetEditorView ? window.ACDLGetEditorView() : null;
-        if (!editorView) {
-          alert("Editor not initialized.");
-          return;
-        }
-        const input = editorView.state.doc.toString();
-        if (!input.trim()) {
-          alert("No ACDL code to export. Please enter some code first.");
-          return;
-        }
+        const blocks = blocksToExport();
+        if (!blocks) return;
 
         exportBtn.classList.add("loading");
-
         try {
-          // Parse and render to SVG with width from slider
-          const Parser = window.ACDLParser;
-          const renderPromptsSvg = window.ACDLRenderSvg;
-          const widthSlider = document.getElementById("width-slider");
-          const maxWidth = widthSlider ? parseInt(widthSlider.value, 10) : undefined;
-          const parser = new Parser(input);
-          const ast = parser.parseFile();
-          const svgContent = renderPromptsSvg(ast, maxWidth);
+          const items = await rasterizeBlocks(blocks, 4);
+          const MM_PER_PX = 0.264583; // px to mm at 96dpi
+          const maxWmm = Math.max(...items.map((it) => it.width * MM_PER_PX));
+          const pageW = Math.max(210, maxWmm);
+          const scale = pageW / maxWmm;
 
-          // Create a temporary SVG element to get dimensions
-          const tempDiv = document.createElement("div");
-          tempDiv.innerHTML = svgContent;
-          const svgEl = tempDiv.querySelector("svg");
-          const svgWidth = parseFloat(svgEl.getAttribute("width")) || 800;
-          const svgHeight = parseFloat(svgEl.getAttribute("height")) || 600;
-
-          // Create an image from SVG
-          const svgBlob = new Blob([svgContent], { type: "image/svg+xml;charset=utf-8" });
-          const svgUrl = URL.createObjectURL(svgBlob);
-          const img = new Image();
-
-          await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = svgUrl;
-          });
-
-          // Draw to canvas at high resolution for sharp PDF
-          const scale = 4;
-          const canvas = document.createElement("canvas");
-          canvas.width = svgWidth * scale;
-          canvas.height = svgHeight * scale;
-          const ctx = canvas.getContext("2d");
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          URL.revokeObjectURL(svgUrl);
-
-          // Create PDF
           const { jsPDF } = window.jspdf;
-          const imgData = canvas.toDataURL("image/png");
-          const pdfWidth = Math.max(210, svgWidth * 0.264583); // px to mm at 96dpi
-          const pdfHeight = (svgHeight / svgWidth) * pdfWidth;
-          const pdf = new jsPDF({
-            orientation: pdfWidth > pdfHeight ? "landscape" : "portrait",
-            unit: "mm",
-            format: [pdfWidth, pdfHeight]
-          });
-          pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+          let pdf = null;
+          for (const it of items) {
+            const w = it.width * MM_PER_PX * scale;
+            const h = it.height * MM_PER_PX * scale;
+            const format = [pageW, h];
+            const orientation = pageW > h ? "landscape" : "portrait";
+            if (!pdf) {
+              pdf = new jsPDF({ orientation, unit: "mm", format });
+            } else {
+              pdf.addPage(format, orientation);
+            }
+            pdf.addImage(it.canvas.toDataURL("image/png"), "PNG", 0, 0, w, h);
+          }
           pdf.save("acdl-visualization.pdf");
         } catch (error) {
           console.error("Export failed:", error);
