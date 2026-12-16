@@ -3212,7 +3212,7 @@ var ACDL = (() => {
         blocks.push(innerBlock);
       }
       this.consumeBlockClose(openLine, `Mark ${markNumber}`);
-      return markBlock({ markNumber, body: blocks });
+      return this.continueMarkedIf(markNumber, blocks, "conditional-block-outside-role", () => this.parseTopLevelBlock()) ?? markBlock({ markNumber, body: blocks });
     }
     /**
      * Parse a MarkBlockInsideRole: MARK number { RoleBuildingBlock+ }
@@ -3237,7 +3237,36 @@ var ACDL = (() => {
         blocks.push(innerBlock);
       }
       this.consumeBlockClose(openLine, `Mark ${markNumber}`);
-      return markBlockInsideRole({ markNumber, body: blocks });
+      return this.continueMarkedIf(markNumber, blocks, "conditional-block-inside-role", () => this.parseRoleBuildingBlock()) ?? markBlockInsideRole({ markNumber, body: blocks });
+    }
+    /**
+     * `Mark n { If ... { } }` followed by an ElseIf / Else: the Mark sits between
+     * the chain's branches, so the chain carries on after it and the Mark becomes a
+     * BranchMark over the branches it holds. Returns undefined for an ordinary Mark,
+     * including one whose body is anything more than the If chain itself.
+     */
+    continueMarkedIf(markNumber, body, kind, parseBodyBlock) {
+      const cond = body[0];
+      if (body.length !== 1 || cond.kind !== kind || cond.elseBody) return void 0;
+      if (!this.atElseBranch() && !this.atMarkedElseBranch()) return void 0;
+      const more = this.parseElseChain(parseBodyBlock);
+      const n = cond.elseif.length;
+      const pad = (c, len) => c ?? Array.from({ length: len }, () => []);
+      const elseifComments = [...pad(cond.elseifComments, n), ...pad(more.elseifComments, more.elseif.length)];
+      return {
+        ...cond,
+        elseif: [...cond.elseif, ...more.elseif],
+        elseifBody: [...cond.elseifBody, ...more.elseifBody],
+        elseBody: more.elseBody,
+        ...elseifComments.some((c) => c.length) ? { elseifComments } : {},
+        ...more.elseComments ? { elseComments: more.elseComments } : {},
+        branchMarks: [
+          { markNumber, from: 0, to: n },
+          ...cond.branchMarks ?? [],
+          // The continuation numbered its ElseIfs from 1; here they follow the n above.
+          ...(more.branchMarks ?? []).map((m) => ({ ...m, from: m.from + n, to: m.to + n }))
+        ]
+      };
     }
     /**
      * A mark's number is purely presentational, so an omitted one is not worth an
@@ -3814,54 +3843,121 @@ var ACDL = (() => {
         ifBody.push(this.parseTopLevelBlock());
       }
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
-      const elseIfConditions = [];
-      const elseIfBodies = [];
-      const elseIfComments = [];
-      let elseBody = void 0;
-      let elseComments = void 0;
-      while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        const branchComments = this.collectComments();
-        const branch = this.consume();
-        const type = this.resolveElseBranch(branch.value);
-        if (type === "ElseIf") {
-          const eiCondTokens = this.parseConditionHeader("ElseIf");
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eiBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eiBody.push(this.parseTopLevelBlock());
-          }
-          this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
-          elseIfConditions.push(eiCondTokens);
-          elseIfBodies.push(eiBody);
-          elseIfComments.push(branchComments);
-        } else if (type === "Else") {
-          this.matchOptionalColon();
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eBody.push(this.parseTopLevelBlock());
-          }
-          this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
-          elseBody = eBody;
-          if (branchComments.length) elseComments = branchComments;
-          break;
-        }
-      }
       return conditionalBlockOutsideRole({
         Ifcondition: ifCondTokens,
         IfBody: ifBody,
-        elseif: elseIfConditions,
-        elseifBody: elseIfBodies,
-        elseBody,
-        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
-        ...elseComments ? { elseComments } : {}
+        ...this.parseElseChain(() => this.parseTopLevelBlock())
       });
+    }
+    /** Is the next non-comment token an ElseIf / Else that continues the chain? */
+    atElseBranch() {
+      const tok = this.peekSkippingComments();
+      return tok?.type === "KEYWORD" && (tok.value === "ElseIf" || tok.value === "Else");
+    }
+    /**
+     * Is the next non-comment construct `Mark n { ElseIf ... }` or `Mark n { Else ... }`?
+     * Only then is the Mark part of the chain; any other Mark ends it.
+     */
+    atMarkedElseBranch() {
+      let i = this.pos;
+      const skipComments = () => {
+        while (this.tokens[i]?.type === "COMMENT") i++;
+      };
+      skipComments();
+      if (this.tokens[i]?.type !== "KEYWORD" || this.tokens[i].value !== "Mark") return false;
+      i++;
+      if (this.tokens[i]?.type === "NUMBER") i++;
+      if (this.tokens[i]?.value === ":") i++;
+      if (this.tokens[i]?.value !== "{") return false;
+      i++;
+      skipComments();
+      const tok = this.tokens[i];
+      return tok?.type === "KEYWORD" && (tok.value === "ElseIf" || tok.value === "Else");
+    }
+    /**
+     * The ElseIf / Else branches after an If body, shared by both scopes.
+     *
+     * A Mark is the one construct allowed between a chain's branches: `Mark n { ... }`
+     * may wrap one or more consecutive branches, and the chain carries on after it.
+     * Such a Mark may hold nothing but branches and comments.
+     *
+     * Comments between the closing brace and the next keyword are looked past, but
+     * only consumed once a branch is confirmed — otherwise a trailing comment
+     * belonging to the following block would be swallowed here.
+     */
+    parseElseChain(parseBodyBlock) {
+      const elseif = [];
+      const elseifBody = [];
+      const elseifComments = [];
+      let elseBody = void 0;
+      let elseComments = void 0;
+      const branchMarks = [];
+      let ended = false;
+      const parseBranch = (leadingComments = []) => {
+        const branchComments = [...leadingComments, ...this.collectComments()];
+        const branch = this.consume();
+        const type = this.resolveElseBranch(branch.value);
+        const condition = type === "ElseIf" ? this.parseConditionHeader("ElseIf") : void 0;
+        if (type === "Else") this.matchOptionalColon();
+        const openLine = this.peek().line;
+        this.consume("SYMBOL", "{");
+        const body = [];
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(parseBodyBlock());
+        }
+        this.consumeBlockClose(openLine, `${type} body (line ${branch.line})`);
+        if (condition) {
+          elseif.push(condition);
+          elseifBody.push(body);
+          elseifComments.push(branchComments);
+        } else {
+          elseBody = body;
+          if (branchComments.length) elseComments = branchComments;
+          ended = true;
+        }
+      };
+      while (!ended) {
+        if (this.atElseBranch()) {
+          parseBranch();
+          continue;
+        }
+        if (!this.atMarkedElseBranch()) break;
+        const leadingComments = this.collectComments();
+        const markTok = this.consume("KEYWORD", "Mark");
+        const markNumber = this.parseMarkNumber();
+        this.matchOptionalColon();
+        const openLine = this.peek().line;
+        this.consume("SYMBOL", "{");
+        const from = elseif.length + 1;
+        parseBranch(leadingComments);
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.peekSkippingComments()?.value === "}") {
+            this.skipComments();
+            break;
+          }
+          if (ended || !this.atElseBranch()) {
+            this.skipComments();
+            const tok = this.peek();
+            throw new Error(
+              `[${tok.line}:${tok.col}] A Mark between the branches of an If chain (Mark at line ${markTok.line}) ` + (ended ? "cannot continue past its Else: Else is the last branch of the chain." : `may hold only ElseIf and Else branches, but found "${tok.value}".`)
+            );
+          }
+          parseBranch();
+        }
+        this.consumeBlockClose(openLine, `Mark ${markNumber}`);
+        branchMarks.push({ markNumber, from, to: ended ? elseif.length + 1 : elseif.length });
+      }
+      return {
+        elseif,
+        elseifBody,
+        elseBody,
+        ...elseifComments.some((c) => c.length) ? { elseifComments } : {},
+        ...elseComments ? { elseComments } : {},
+        ...branchMarks.length ? { branchMarks } : {}
+      };
     }
     /**
      * Capture a condition, which runs from after the keyword to the `{` that opens
@@ -3923,53 +4019,10 @@ var ACDL = (() => {
         ifBody.push(this.parseRoleBuildingBlock());
       }
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
-      const elseIfConditions = [];
-      const elseIfBodies = [];
-      const elseIfComments = [];
-      let elseBody = void 0;
-      let elseComments = void 0;
-      while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        const branchComments = this.collectComments();
-        const branch = this.consume();
-        const type = this.resolveElseBranch(branch.value);
-        if (type === "ElseIf") {
-          const eiCondTokens = this.parseConditionHeader("ElseIf");
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eiBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eiBody.push(this.parseRoleBuildingBlock());
-          }
-          this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
-          elseIfConditions.push(eiCondTokens);
-          elseIfBodies.push(eiBody);
-          elseIfComments.push(branchComments);
-        } else if (type === "Else") {
-          this.matchOptionalColon();
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eBody.push(this.parseRoleBuildingBlock());
-          }
-          this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
-          elseBody = eBody;
-          if (branchComments.length) elseComments = branchComments;
-          break;
-        }
-      }
       return conditionalBlockInsideRole({
         Ifcondition: ifCondTokens,
         IfBody: ifBody,
-        elseif: elseIfConditions,
-        elseifBody: elseIfBodies,
-        elseBody,
-        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
-        ...elseComments ? { elseComments } : {}
+        ...this.parseElseChain(() => this.parseRoleBuildingBlock())
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.
@@ -4192,6 +4245,7 @@ var ACDL = (() => {
         i++;
         let parenDepth = 0;
         let bracketDepth = 0;
+        let expectSegment = false;
         while (i < tokens.length) {
           const t = tokens[i];
           if (t.value === "[") {
@@ -4296,7 +4350,9 @@ var ACDL = (() => {
             i++;
             continue;
           }
-          if (t.value === "." || t.type === "IDENT" || t.type === "KEYWORD" || t.value === "@" || t.type === "NUMBER") {
+          const isSegment = t.type === "IDENT" || t.type === "KEYWORD" || t.type === "NUMBER";
+          if (t.value === "." || t.value === "@" || isSegment && expectSegment) {
+            expectSegment = !isSegment;
             if (t.value === "." && parenDepth === 0 && bracketDepth === 0) {
               contextVarTokens.push(".<wbr>");
             } else {
@@ -4634,8 +4690,13 @@ var ACDL = (() => {
     return `<span class="name-ref">${joined}</span>`;
   }
   function renderMarkBlock(block) {
-    const bodyHtml = block.body.map((b) => renderTopLevelBlock(b)).join("\n");
-    const markNum = block.markNumber !== void 0 && !isNaN(block.markNumber) ? block.markNumber : 0;
+    return markHtml(block.body.map((b) => renderTopLevelBlock(b)).join("\n"), block.markNumber);
+  }
+  function renderMarkBlockInsideRole(block) {
+    return markHtml(block.body.map((b) => renderRoleBuildingBlock(b)).join("\n"), block.markNumber);
+  }
+  function markHtml(bodyHtml, markNumber) {
+    const markNum = markNumber !== void 0 && !isNaN(markNumber) ? markNumber : 0;
     return `
 <div class="mark-block">
   <div class="mark-block-content">
@@ -4647,19 +4708,27 @@ var ACDL = (() => {
   </div>
 </div>`;
   }
-  function renderMarkBlockInsideRole(block) {
-    const bodyHtml = block.body.map((b) => renderRoleBuildingBlock(b)).join("\n");
-    const markNum = block.markNumber !== void 0 && !isNaN(block.markNumber) ? block.markNumber : 0;
-    return `
-<div class="mark-block">
-  <div class="mark-block-content">
-    ${bodyHtml}
-  </div>
-  <div class="mark-block-bracket">
-    <span class="mark-bracket-line"></span>
-    <span class="mark-bracket-number">${markNum}</span>
-  </div>
-</div>`;
+  function joinMarkedBranches(branches, marks) {
+    if (!marks?.length) return branches.join("");
+    const render = (lo, hi, pending) => {
+      let out = "";
+      let i = lo;
+      while (i <= hi) {
+        const m = pending.filter((p) => p.from === i && p.to <= hi).sort((p, q) => q.to - p.to)[0];
+        if (!m) {
+          out += branches[i] ?? "";
+          i++;
+          continue;
+        }
+        const inner = pending.filter((p) => p !== m && p.from >= m.from && p.to <= m.to);
+        const body = render(m.from, m.to, inner);
+        out += body ? markHtml(body, m.markNumber) : "";
+        pending = pending.filter((p) => p !== m && !inner.includes(p));
+        i = m.to + 1;
+      }
+      return out;
+    };
+    return render(0, Math.max(branches.length - 1, ...marks.map((m) => m.to)), marks);
   }
   function renderEndBlock(block) {
     const conditionHtml = renderExpressionTokens(block.condition);
@@ -4887,15 +4956,16 @@ var ACDL = (() => {
       (child) => `<div class="role-condition-child">${renderRoleBuildingBlock(child)}</div>`
     ).join("\n");
     const ifHeader = `<span class="keyword">If</span> <span class="condition-expr">${renderExpressionTokens(block.Ifcondition)}</span>:`;
-    let result = wrapBlock("conditional-block-inside-role", ifHeader, renderBody(block.IfBody));
+    const branches = [wrapBlock("conditional-block-inside-role", ifHeader, renderBody(block.IfBody))];
     for (let i = 0; i < block.elseif.length; i++) {
       const elseifHeader = `<span class="keyword">ElseIf</span> <span class="condition-expr">${renderExpressionTokens(block.elseif[i])}</span>:`;
-      result += renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-inside-role", elseifHeader, renderBody(block.elseifBody[i]));
+      branches.push(renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-inside-role", elseifHeader, renderBody(block.elseifBody[i])));
     }
     if (block.elseBody && block.elseBody.length > 0) {
       const elseHeader = `<span class="keyword">Else</span>:`;
-      result += renderBranchComments(block.elseComments) + wrapBlock("conditional-block-inside-role", elseHeader, renderBody(block.elseBody));
+      branches.push(renderBranchComments(block.elseComments) + wrapBlock("conditional-block-inside-role", elseHeader, renderBody(block.elseBody)));
     }
+    const result = joinMarkedBranches(branches, block.branchMarks);
     return `<div class="conditional-chain">${result}</div>`;
   }
   function renderConditionalOutsideRole(block) {
@@ -4903,16 +4973,16 @@ var ACDL = (() => {
       (child) => `<div class="conditional-child">${renderTopLevelBlock(child)}</div>`
     ).join("\n");
     const ifHeader = `<span class="keyword">If</span> <span class="condition-expr">${renderExpressionTokens(block.Ifcondition)}</span>:`;
-    let result = wrapBlock("conditional-block-outside-role", ifHeader, renderBody(block.IfBody));
+    const branches = [wrapBlock("conditional-block-outside-role", ifHeader, renderBody(block.IfBody))];
     for (let i = 0; i < block.elseif.length; i++) {
       const elseifHeader = `<span class="keyword">ElseIf</span> <span class="condition-expr">${renderExpressionTokens(block.elseif[i])}</span>:`;
-      result += renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-outside-role", elseifHeader, renderBody(block.elseifBody[i]));
+      branches.push(renderBranchComments(block.elseifComments?.[i]) + wrapBlock("conditional-block-outside-role", elseifHeader, renderBody(block.elseifBody[i])));
     }
     if (block.elseBody && block.elseBody.length > 0) {
       const elseHeader = `<span class="keyword">Else</span>:`;
-      result += renderBranchComments(block.elseComments) + wrapBlock("conditional-block-outside-role", elseHeader, renderBody(block.elseBody));
+      branches.push(renderBranchComments(block.elseComments) + wrapBlock("conditional-block-outside-role", elseHeader, renderBody(block.elseBody)));
     }
-    return result;
+    return joinMarkedBranches(branches, block.branchMarks);
   }
   function renderStrFragDef(frag, style = "default") {
     const paramsHtml = frag.params.length > 0 ? `[${frag.params.map(renderTextArgs).join(", ")}]` : "";
@@ -18272,7 +18342,7 @@ var ACDL = (() => {
       case "name-ref":
         return renderNameRefBlock(block, x, y);
       case "comment-block":
-        return renderComment(block.text, x, y, false, maxWidth);
+        return renderComment(block.text, x, y, true, maxWidth);
       case "name-def":
         return renderNameDef2(block, x, y, maxWidth);
       case "other-index":
@@ -18502,7 +18572,7 @@ var ACDL = (() => {
     const badgeHeight = badgeFontSize + badgePadding;
     const titleWidth = titleParts.reduce((sum, part) => sum + measureText(part.text, fontSize, true), 0);
     const boxHeight = fontSize + 6;
-    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 400);
+    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 0);
     elements.push(svgRect(x, currentY, boxWidth, boxHeight, {
       fill: COLORS.bgSecondary,
       stroke: COLORS.borderMedium,
@@ -18535,9 +18605,11 @@ var ACDL = (() => {
     const borderStartY = currentY;
     const bodyX = x + SPACING.indentSize;
     let bodyHeight = 0;
+    let bodyWidth = 0;
     for (const block of frag.body) {
       const result = renderRoleBuildingBlock2(block, bodyX, currentY, maxWidth ? maxWidth - SPACING.indentSize : void 0);
       elements.push(result.svg);
+      bodyWidth = Math.max(bodyWidth, SPACING.indentSize + result.width);
       currentY += result.height + SPACING.elementGap;
       bodyHeight += result.height + SPACING.elementGap;
     }
@@ -18546,7 +18618,7 @@ var ACDL = (() => {
       strokeWidth: 1
     }));
     const totalHeight = titleHeight + bodyHeight;
-    const totalWidth = maxWidth || 400;
+    const totalWidth = maxWidth || Math.max(boxWidth, bodyWidth);
     return {
       svg: elements.join("\n"),
       width: totalWidth,
@@ -18575,7 +18647,7 @@ var ACDL = (() => {
     const badgeHeight = badgeFontSize + badgePadding;
     const titleWidth = titleParts.reduce((sum, part) => sum + measureText(part.text, fontSize, true), 0);
     const boxHeight = fontSize + 6;
-    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 400);
+    const boxWidth = Math.max(8 + titleWidth + 8 + badgeWidth + 8, maxWidth || 0);
     elements.push(svgRect(x, currentY, boxWidth, boxHeight, {
       fill: COLORS.bgSecondary,
       stroke: COLORS.borderMedium,
@@ -18607,9 +18679,11 @@ var ACDL = (() => {
     currentY += titleHeight;
     const borderStartY = currentY;
     let bodyHeight = 0;
+    let bodyWidth = 0;
     for (const block of frag.body) {
       const result = renderTopLevelBlock2(block, x, currentY, maxWidth);
       elements.push(result.svg);
+      bodyWidth = Math.max(bodyWidth, result.width);
       currentY += result.height + SPACING.blockGap;
       bodyHeight += result.height + SPACING.blockGap;
     }
@@ -18618,7 +18692,7 @@ var ACDL = (() => {
       strokeWidth: 1
     }));
     const totalHeight = titleHeight + bodyHeight;
-    const totalWidth = maxWidth || 400;
+    const totalWidth = maxWidth || Math.max(boxWidth, bodyWidth);
     return {
       svg: elements.join("\n"),
       width: totalWidth,
@@ -18903,6 +18977,7 @@ var ACDL = (() => {
         i++;
         let parenDepth = 0;
         let bracketDepth = 0;
+        let expectSegment = false;
         while (i < tokens.length) {
           const t = tokens[i];
           if (t.value === "[") {
@@ -18948,21 +19023,25 @@ var ACDL = (() => {
           }
           if (t.value === ".") {
             contextVarText += t.value;
+            expectSegment = true;
             i++;
             continue;
           }
-          if (t.type === "IDENT" || t.type === "KEYWORD" || t.type === "NUMBER") {
+          if (expectSegment && (t.type === "IDENT" || t.type === "KEYWORD" || t.type === "NUMBER")) {
             contextVarText += t.value;
+            expectSegment = false;
             i++;
             continue;
           }
           if (t.value === "@") {
             contextVarText += t.value;
+            expectSegment = true;
             i++;
             continue;
           }
           if (t.value === "$") {
             contextVarText += t.value;
+            expectSegment = true;
             i++;
             continue;
           }
@@ -19672,7 +19751,11 @@ var ACDL = (() => {
     const headerX = x + 8;
     const childX = x + SPACING.indentSize + 8;
     let contentRight = 0;
+    const marked = !!block.branchMarks?.length;
+    const spans = [];
+    if (marked && maxWidthParam) maxWidthParam -= MARK_BRACKET_WIDTH;
     const childMaxWidth = maxWidthParam ? maxWidthParam - SPACING.indentSize - 8 : void 0;
+    const ifTop = currentY;
     const ifHeader = renderControlFlowHeader("If", "\u25C7", block.Ifcondition, ":", headerX, currentY, maxWidthParam);
     banners.push({ y: currentY, height: ifHeader.height, hw: ifHeader.width });
     elements.push(ifHeader.svg);
@@ -19684,7 +19767,9 @@ var ACDL = (() => {
       contentRight = Math.max(contentRight, childX + childResult.width);
       currentY += childResult.height + SPACING.blockGap;
     }
+    spans.push({ top: ifTop, bottom: currentY - (block.IfBody.length ? SPACING.blockGap : 0) });
     for (let i = 0; i < block.elseif.length; i++) {
+      const branchTop = currentY;
       const eiComments = renderBranchComments2(block.elseifComments?.[i], childX, currentY, maxWidthParam);
       if (eiComments.height) {
         elements.push(eiComments.svg);
@@ -19702,8 +19787,10 @@ var ACDL = (() => {
         contentRight = Math.max(contentRight, childX + childResult.width);
         currentY += childResult.height + SPACING.blockGap;
       }
+      spans.push({ top: branchTop, bottom: currentY - (block.elseifBody[i].length ? SPACING.blockGap : 0) });
     }
     if (block.elseBody && block.elseBody.length > 0) {
+      const branchTop = currentY;
       const eComments = renderBranchComments2(block.elseComments, childX, currentY, maxWidthParam);
       if (eComments.height) {
         elements.push(eComments.svg);
@@ -19721,8 +19808,10 @@ var ACDL = (() => {
         contentRight = Math.max(contentRight, childX + childResult.width);
         currentY += childResult.height + SPACING.blockGap;
       }
+      spans.push({ top: branchTop, bottom: currentY - SPACING.blockGap });
     }
     const totalHeight = currentY - y;
+    elements.push(branchMarksSvg(block.branchMarks, spans, contentRight + 8));
     elements.push(svgLine(headerX, y, headerX, y + totalHeight, {
       stroke: COLORS.controlBorder,
       strokeWidth: 1
@@ -19730,7 +19819,7 @@ var ACDL = (() => {
     const bannerSvg = banners.map((b) => controlHeaderBanner(headerX, b.y, contentRight, b.height, b.hw)).join("\n");
     return {
       svg: bannerSvg + "\n" + elements.join("\n"),
-      width: contentRight - x,
+      width: contentRight - x + (marked ? MARK_BRACKET_WIDTH : 0),
       height: totalHeight
     };
   }
@@ -19741,6 +19830,10 @@ var ACDL = (() => {
     const headerX = x + 8;
     const childX = x + SPACING.indentSize + 8;
     let contentRight = 0;
+    const marked = !!block.branchMarks?.length;
+    const spans = [];
+    if (marked && maxWidthParam) maxWidthParam -= MARK_BRACKET_WIDTH;
+    const ifTop = currentY;
     const ifHeader = renderControlFlowHeader("If", "\u25C7", block.Ifcondition, ":", headerX, currentY, maxWidthParam);
     banners.push({ y: currentY, height: ifHeader.height, hw: ifHeader.width });
     elements.push(ifHeader.svg);
@@ -19753,7 +19846,9 @@ var ACDL = (() => {
       contentRight = Math.max(contentRight, childX + childResult.width);
       currentY += childResult.height + SPACING.elementGap;
     }
+    spans.push({ top: ifTop, bottom: currentY - (block.IfBody.length ? SPACING.elementGap : 0) });
     for (let i = 0; i < block.elseif.length; i++) {
+      const branchTop = currentY;
       const eiComments = renderBranchComments2(block.elseifComments?.[i], childX, currentY, maxWidthParam);
       if (eiComments.height) {
         elements.push(eiComments.svg);
@@ -19771,8 +19866,10 @@ var ACDL = (() => {
         contentRight = Math.max(contentRight, childX + childResult.width);
         currentY += childResult.height + SPACING.elementGap;
       }
+      spans.push({ top: branchTop, bottom: currentY - (block.elseifBody[i].length ? SPACING.elementGap : 0) });
     }
     if (block.elseBody && block.elseBody.length > 0) {
+      const branchTop = currentY;
       const eComments = renderBranchComments2(block.elseComments, childX, currentY, maxWidthParam);
       if (eComments.height) {
         elements.push(eComments.svg);
@@ -19790,8 +19887,10 @@ var ACDL = (() => {
         contentRight = Math.max(contentRight, childX + childResult.width);
         currentY += childResult.height + SPACING.elementGap;
       }
+      spans.push({ top: branchTop, bottom: currentY - SPACING.elementGap });
     }
     const totalHeight = currentY - y;
+    elements.push(branchMarksSvg(block.branchMarks, spans, contentRight + 8));
     elements.push(svgLine(headerX, y, headerX, y + totalHeight, {
       stroke: COLORS.controlBorder,
       strokeWidth: 1
@@ -19799,7 +19898,7 @@ var ACDL = (() => {
     const bannerSvg = banners.map((b) => controlHeaderBanner(headerX, b.y, contentRight, b.height, b.hw)).join("\n");
     return {
       svg: bannerSvg + "\n" + elements.join("\n"),
-      width: contentRight - x,
+      width: contentRight - x + (marked ? MARK_BRACKET_WIDTH : 0),
       height: totalHeight
     };
   }
@@ -19919,6 +20018,23 @@ var ACDL = (() => {
       height: totalHeight
     };
   }
+  var MARK_BRACKET_WIDTH = 25;
+  function markBracketSvg(bracketX, top, height, markNum) {
+    return [
+      svgLine(bracketX, top, bracketX + 5, top, { stroke: "#000000", strokeWidth: 2 }),
+      svgLine(bracketX + 5, top, bracketX + 5, top + height, { stroke: "#000000", strokeWidth: 2 }),
+      svgLine(bracketX, top + height, bracketX + 5, top + height, { stroke: "#000000", strokeWidth: 2 }),
+      svgText(bracketX + 10, top + height / 2 + FONT_SIZES.normal / 3, String(markNum), {
+        fill: "#000000",
+        fontSize: FONT_SIZES.normal,
+        fontWeight: "700"
+      })
+    ].join("\n");
+  }
+  function branchMarksSvg(marks, spans, bracketX) {
+    if (!marks) return "";
+    return marks.filter((m) => spans[m.from] && spans[m.to]).map((m) => markBracketSvg(bracketX, spans[m.from].top, spans[m.to].bottom - spans[m.from].top, m.markNumber)).join("\n");
+  }
   function renderMarkBlock2(block, x, y, maxWidthParam) {
     const elements = [];
     let currentY = y;
@@ -19933,14 +20049,7 @@ var ACDL = (() => {
     const totalHeight = currentY - y;
     const bracketX = x + resultMaxWidth + 8;
     const markNum = block.markNumber !== void 0 && !isNaN(block.markNumber) ? block.markNumber : 0;
-    elements.push(svgLine(bracketX, y, bracketX + 5, y, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgLine(bracketX + 5, y, bracketX + 5, y + totalHeight, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgLine(bracketX, y + totalHeight, bracketX + 5, y + totalHeight, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgText(bracketX + 10, y + totalHeight / 2 + FONT_SIZES.normal / 3, String(markNum), {
-      fill: "#000000",
-      fontSize: FONT_SIZES.normal,
-      fontWeight: "700"
-    }));
+    elements.push(markBracketSvg(bracketX, y, totalHeight, markNum));
     return {
       svg: elements.join("\n"),
       width: resultMaxWidth + 25,
@@ -19961,14 +20070,7 @@ var ACDL = (() => {
     const totalHeight = currentY - y;
     const bracketX = x + maxWidth + 8;
     const markNum = block.markNumber !== void 0 && !isNaN(block.markNumber) ? block.markNumber : 0;
-    elements.push(svgLine(bracketX, y, bracketX + 5, y, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgLine(bracketX + 5, y, bracketX + 5, y + totalHeight, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgLine(bracketX, y + totalHeight, bracketX + 5, y + totalHeight, { stroke: "#000000", strokeWidth: 2 }));
-    elements.push(svgText(bracketX + 10, y + totalHeight / 2 + FONT_SIZES.normal / 3, String(markNum), {
-      fill: "#000000",
-      fontSize: FONT_SIZES.normal,
-      fontWeight: "700"
-    }));
+    elements.push(markBracketSvg(bracketX, y, totalHeight, markNum));
     return {
       svg: elements.join("\n"),
       width: maxWidth + 25,
@@ -20165,7 +20267,7 @@ var ACDL = (() => {
   // src/render-blocks.ts
   var DEFAULT_WRAP_WIDTH = 800;
   var MIN_WRAP_WIDTH = 200;
-  var MAX_WRAP_WIDTH = 1e3;
+  var MAX_WRAP_WIDTH = 4e3;
   function clampWrapWidth(width) {
     const w = Number(width);
     if (!Number.isFinite(w) || w <= 0) return DEFAULT_WRAP_WIDTH;
@@ -42005,7 +42107,7 @@ var ACDLEditor = (() => {
         blocks.push(innerBlock);
       }
       this.consumeBlockClose(openLine, `Mark ${markNumber}`);
-      return markBlock({ markNumber, body: blocks });
+      return this.continueMarkedIf(markNumber, blocks, "conditional-block-outside-role", () => this.parseTopLevelBlock()) ?? markBlock({ markNumber, body: blocks });
     }
     /**
      * Parse a MarkBlockInsideRole: MARK number { RoleBuildingBlock+ }
@@ -42030,7 +42132,36 @@ var ACDLEditor = (() => {
         blocks.push(innerBlock);
       }
       this.consumeBlockClose(openLine, `Mark ${markNumber}`);
-      return markBlockInsideRole({ markNumber, body: blocks });
+      return this.continueMarkedIf(markNumber, blocks, "conditional-block-inside-role", () => this.parseRoleBuildingBlock()) ?? markBlockInsideRole({ markNumber, body: blocks });
+    }
+    /**
+     * `Mark n { If ... { } }` followed by an ElseIf / Else: the Mark sits between
+     * the chain's branches, so the chain carries on after it and the Mark becomes a
+     * BranchMark over the branches it holds. Returns undefined for an ordinary Mark,
+     * including one whose body is anything more than the If chain itself.
+     */
+    continueMarkedIf(markNumber, body, kind, parseBodyBlock) {
+      const cond = body[0];
+      if (body.length !== 1 || cond.kind !== kind || cond.elseBody) return void 0;
+      if (!this.atElseBranch() && !this.atMarkedElseBranch()) return void 0;
+      const more = this.parseElseChain(parseBodyBlock);
+      const n = cond.elseif.length;
+      const pad = (c, len) => c ?? Array.from({ length: len }, () => []);
+      const elseifComments = [...pad(cond.elseifComments, n), ...pad(more.elseifComments, more.elseif.length)];
+      return {
+        ...cond,
+        elseif: [...cond.elseif, ...more.elseif],
+        elseifBody: [...cond.elseifBody, ...more.elseifBody],
+        elseBody: more.elseBody,
+        ...elseifComments.some((c) => c.length) ? { elseifComments } : {},
+        ...more.elseComments ? { elseComments: more.elseComments } : {},
+        branchMarks: [
+          { markNumber, from: 0, to: n },
+          ...cond.branchMarks ?? [],
+          // The continuation numbered its ElseIfs from 1; here they follow the n above.
+          ...(more.branchMarks ?? []).map((m) => ({ ...m, from: m.from + n, to: m.to + n }))
+        ]
+      };
     }
     /**
      * A mark's number is purely presentational, so an omitted one is not worth an
@@ -42607,54 +42738,121 @@ var ACDLEditor = (() => {
         ifBody.push(this.parseTopLevelBlock());
       }
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
-      const elseIfConditions = [];
-      const elseIfBodies = [];
-      const elseIfComments = [];
-      let elseBody = void 0;
-      let elseComments = void 0;
-      while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        const branchComments = this.collectComments();
-        const branch = this.consume();
-        const type = this.resolveElseBranch(branch.value);
-        if (type === "ElseIf") {
-          const eiCondTokens = this.parseConditionHeader("ElseIf");
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eiBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eiBody.push(this.parseTopLevelBlock());
-          }
-          this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
-          elseIfConditions.push(eiCondTokens);
-          elseIfBodies.push(eiBody);
-          elseIfComments.push(branchComments);
-        } else if (type === "Else") {
-          this.matchOptionalColon();
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eBody.push(this.parseTopLevelBlock());
-          }
-          this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
-          elseBody = eBody;
-          if (branchComments.length) elseComments = branchComments;
-          break;
-        }
-      }
       return conditionalBlockOutsideRole({
         Ifcondition: ifCondTokens,
         IfBody: ifBody,
-        elseif: elseIfConditions,
-        elseifBody: elseIfBodies,
-        elseBody,
-        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
-        ...elseComments ? { elseComments } : {}
+        ...this.parseElseChain(() => this.parseTopLevelBlock())
       });
+    }
+    /** Is the next non-comment token an ElseIf / Else that continues the chain? */
+    atElseBranch() {
+      const tok = this.peekSkippingComments();
+      return tok?.type === "KEYWORD" && (tok.value === "ElseIf" || tok.value === "Else");
+    }
+    /**
+     * Is the next non-comment construct `Mark n { ElseIf ... }` or `Mark n { Else ... }`?
+     * Only then is the Mark part of the chain; any other Mark ends it.
+     */
+    atMarkedElseBranch() {
+      let i = this.pos;
+      const skipComments = () => {
+        while (this.tokens[i]?.type === "COMMENT") i++;
+      };
+      skipComments();
+      if (this.tokens[i]?.type !== "KEYWORD" || this.tokens[i].value !== "Mark") return false;
+      i++;
+      if (this.tokens[i]?.type === "NUMBER") i++;
+      if (this.tokens[i]?.value === ":") i++;
+      if (this.tokens[i]?.value !== "{") return false;
+      i++;
+      skipComments();
+      const tok = this.tokens[i];
+      return tok?.type === "KEYWORD" && (tok.value === "ElseIf" || tok.value === "Else");
+    }
+    /**
+     * The ElseIf / Else branches after an If body, shared by both scopes.
+     *
+     * A Mark is the one construct allowed between a chain's branches: `Mark n { ... }`
+     * may wrap one or more consecutive branches, and the chain carries on after it.
+     * Such a Mark may hold nothing but branches and comments.
+     *
+     * Comments between the closing brace and the next keyword are looked past, but
+     * only consumed once a branch is confirmed — otherwise a trailing comment
+     * belonging to the following block would be swallowed here.
+     */
+    parseElseChain(parseBodyBlock) {
+      const elseif = [];
+      const elseifBody = [];
+      const elseifComments = [];
+      let elseBody = void 0;
+      let elseComments = void 0;
+      const branchMarks = [];
+      let ended = false;
+      const parseBranch = (leadingComments = []) => {
+        const branchComments = [...leadingComments, ...this.collectComments()];
+        const branch = this.consume();
+        const type = this.resolveElseBranch(branch.value);
+        const condition = type === "ElseIf" ? this.parseConditionHeader("ElseIf") : void 0;
+        if (type === "Else") this.matchOptionalColon();
+        const openLine = this.peek().line;
+        this.consume("SYMBOL", "{");
+        const body = [];
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.atBlockEnd()) break;
+          body.push(parseBodyBlock());
+        }
+        this.consumeBlockClose(openLine, `${type} body (line ${branch.line})`);
+        if (condition) {
+          elseif.push(condition);
+          elseifBody.push(body);
+          elseifComments.push(branchComments);
+        } else {
+          elseBody = body;
+          if (branchComments.length) elseComments = branchComments;
+          ended = true;
+        }
+      };
+      while (!ended) {
+        if (this.atElseBranch()) {
+          parseBranch();
+          continue;
+        }
+        if (!this.atMarkedElseBranch()) break;
+        const leadingComments = this.collectComments();
+        const markTok = this.consume("KEYWORD", "Mark");
+        const markNumber = this.parseMarkNumber();
+        this.matchOptionalColon();
+        const openLine = this.peek().line;
+        this.consume("SYMBOL", "{");
+        const from = elseif.length + 1;
+        parseBranch(leadingComments);
+        while (!this.atBlockEnd()) {
+          this.skipSeparators();
+          if (this.peekSkippingComments()?.value === "}") {
+            this.skipComments();
+            break;
+          }
+          if (ended || !this.atElseBranch()) {
+            this.skipComments();
+            const tok = this.peek();
+            throw new Error(
+              `[${tok.line}:${tok.col}] A Mark between the branches of an If chain (Mark at line ${markTok.line}) ` + (ended ? "cannot continue past its Else: Else is the last branch of the chain." : `may hold only ElseIf and Else branches, but found "${tok.value}".`)
+            );
+          }
+          parseBranch();
+        }
+        this.consumeBlockClose(openLine, `Mark ${markNumber}`);
+        branchMarks.push({ markNumber, from, to: ended ? elseif.length + 1 : elseif.length });
+      }
+      return {
+        elseif,
+        elseifBody,
+        elseBody,
+        ...elseifComments.some((c) => c.length) ? { elseifComments } : {},
+        ...elseComments ? { elseComments } : {},
+        ...branchMarks.length ? { branchMarks } : {}
+      };
     }
     /**
      * Capture a condition, which runs from after the keyword to the `{` that opens
@@ -42716,53 +42914,10 @@ var ACDLEditor = (() => {
         ifBody.push(this.parseRoleBuildingBlock());
       }
       this.consumeBlockClose(openLine, `If body (line ${ifTok.line})`);
-      const elseIfConditions = [];
-      const elseIfBodies = [];
-      const elseIfComments = [];
-      let elseBody = void 0;
-      let elseComments = void 0;
-      while (this.peekSkippingComments()?.type === "KEYWORD" && (this.peekSkippingComments().value === "ElseIf" || this.peekSkippingComments().value === "Else")) {
-        const branchComments = this.collectComments();
-        const branch = this.consume();
-        const type = this.resolveElseBranch(branch.value);
-        if (type === "ElseIf") {
-          const eiCondTokens = this.parseConditionHeader("ElseIf");
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eiBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eiBody.push(this.parseRoleBuildingBlock());
-          }
-          this.consumeBlockClose(openLine, `ElseIf body (line ${branch.line})`);
-          elseIfConditions.push(eiCondTokens);
-          elseIfBodies.push(eiBody);
-          elseIfComments.push(branchComments);
-        } else if (type === "Else") {
-          this.matchOptionalColon();
-          openLine = this.peek().line;
-          this.consume("SYMBOL", "{");
-          const eBody = [];
-          while (!this.atBlockEnd()) {
-            this.skipSeparators();
-            if (this.atBlockEnd()) break;
-            eBody.push(this.parseRoleBuildingBlock());
-          }
-          this.consumeBlockClose(openLine, `Else body (line ${branch.line})`);
-          elseBody = eBody;
-          if (branchComments.length) elseComments = branchComments;
-          break;
-        }
-      }
       return conditionalBlockInsideRole({
         Ifcondition: ifCondTokens,
         IfBody: ifBody,
-        elseif: elseIfConditions,
-        elseifBody: elseIfBodies,
-        elseBody,
-        ...elseIfComments.some((c) => c.length) ? { elseifComments: elseIfComments } : {},
-        ...elseComments ? { elseComments } : {}
+        ...this.parseElseChain(() => this.parseRoleBuildingBlock())
       });
     }
     // parseSwitchOutside and parseSwitchInside would follow the same scoping pattern.

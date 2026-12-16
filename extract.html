@@ -164,6 +164,7 @@
 
     .tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 4px;
     }
 
@@ -249,60 +250,6 @@
     .copy-btn.copied {
       background: rgba(120, 119, 198, 0.5);
       color: #fff;
-    }
-
-    .gha-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .gha-actions a,
-    .gha-actions button {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      background: rgba(120, 119, 198, 0.09);
-      border: 1px solid rgba(120, 119, 198, 0.22);
-      border-radius: 10px;
-      padding: 9px 14px;
-      font-family: inherit;
-      font-size: 0.85rem;
-      font-weight: 500;
-      color: #5d5cb8;
-      text-decoration: none;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-
-    .gha-actions a:hover,
-    .gha-actions button:hover {
-      background: rgba(120, 119, 198, 0.18);
-    }
-
-    .gha-actions svg {
-      width: 15px;
-      height: 15px;
-      flex-shrink: 0;
-    }
-
-    .gha-fallback {
-      margin: 0 0 16px;
-      font-size: 0.85rem;
-      color: rgba(10, 10, 10, 0.55);
-    }
-
-    .gha-hosted {
-      margin: 16px 0 0;
-      font-size: 0.82rem;
-      line-height: 1.6;
-      color: rgba(10, 10, 10, 0.5);
-    }
-
-    .gha-hosted a {
-      color: #5d5cb8;
-      font-weight: 500;
     }
 
     .result-foot {
@@ -448,8 +395,8 @@
         flex-direction: column;
       }
 
-      .tabs {
-        overflow-x: auto;
+      .tab {
+        padding: 8px 10px;
       }
     }
   </style>
@@ -477,6 +424,7 @@
         <a href="claude-code-skill.html">Claude Code Skill</a>
       </div>
     </div>
+    <a href="blog/index.html">Blog</a>
     <a href="https://arxiv.org/abs/2605.01920" class="external">Paper</a>
     <a href="https://github.com/nogaplab/ACDL" class="external">GitHub</a>
   </div>
@@ -523,50 +471,70 @@
             <span class="result-repo" id="resultRepo"></span>
           </div>
           <div class="tabs" role="tablist">
-            <button class="tab is-active" role="tab" data-tab="cc">Claude Code</button>
+            <button class="tab is-active" role="tab" data-tab="cc">Claude Code (recommended)</button>
+            <button class="tab" role="tab" data-tab="codex">Codex</button>
+            <button class="tab" role="tab" data-tab="gemini">Gemini CLI</button>
+            <button class="tab" role="tab" data-tab="opencode">OpenCode</button>
             <button class="tab" role="tab" data-tab="api">Python + API key</button>
-            <button class="tab" role="tab" data-tab="gha">GitHub Actions</button>
           </div>
         </div>
 
         <div class="tab-panel is-active" id="panel-cc">
-          <p class="panel-note">Runs through the Claude Code CLI, so it bills your Claude subscription rather than API credits. Needs <span class="code-inline">claude</span> on your PATH and <span class="code-inline">node</span> for the run capture.</p>
+          <p class="panel-note">Runs through the Claude Code CLI, so it bills your Claude subscription rather than API credits. Needs <span class="code-inline">git</span>, <span class="code-inline">node</span>, and Claude Code installed and logged in. On Windows, run it in Git Bash.</p>
           <div class="code-block">
             <button class="copy-btn" data-copy="code-cc">Copy</button>
             <pre id="code-cc"></pre>
           </div>
         </div>
 
+        <div class="tab-panel" id="panel-codex">
+          <p class="panel-note">The same extraction, run by Codex on your own Codex login and default model. Needs <span class="code-inline">git</span>, <span class="code-inline">node</span>, and <span class="code-inline">codex</span> installed and logged in. On Windows, run it in Git Bash. The instructions were developed with Claude, so results with other models may vary.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy="code-codex">Copy</button>
+            <pre id="code-codex"></pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-gemini">
+          <p class="panel-note">The same extraction, run by Gemini CLI on your own Gemini CLI login and default model. Needs <span class="code-inline">git</span>, <span class="code-inline">node</span>, and <span class="code-inline">gemini</span> installed and logged in. On Windows, run it in Git Bash. The instructions were developed with Claude, so results with other models may vary.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy="code-gemini">Copy</button>
+            <pre id="code-gemini"></pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-opencode">
+          <p class="panel-note">The same extraction, run by OpenCode on your own OpenCode login and default model. Needs <span class="code-inline">git</span>, <span class="code-inline">node</span>, and <span class="code-inline">opencode</span> installed and logged in. On Windows, run it in Git Bash. The instructions were developed with Claude, so results with other models may vary. For any other command-line agent that reads its instructions from stdin, replace <span class="code-inline">--agent opencode</span> with <span class="code-inline">--agent-cmd &quot;your command&quot;</span>.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy="code-opencode">Copy</button>
+            <pre id="code-opencode"></pre>
+          </div>
+        </div>
+
         <div class="tab-panel" id="panel-api">
-          <p class="panel-note">The standalone runner. Bills your Anthropic API key; add <span class="code-inline">--dry-run</span> to see the assembled prompt without spending anything.</p>
+          <p class="panel-note">The standalone runner. Needs <span class="code-inline">git</span> and Python 3.9 or newer; with <span class="code-inline">node</span> installed it also checks the syntax of the spec. Bills your Anthropic API key, read from <span class="code-inline">ANTHROPIC_API_KEY</span>. On Windows, run it in Git Bash. Add <span class="code-inline">--dry-run</span> to see the assembled prompt without spending anything.</p>
           <div class="code-block">
             <button class="copy-btn" data-copy="code-api">Copy</button>
             <pre id="code-api"></pre>
           </div>
         </div>
 
-        <div class="tab-panel" id="panel-gha">
-          <p class="panel-note">Commit this workflow to the repo and run it from the Actions tab. It runs on your Actions minutes with your <span class="code-inline">ANTHROPIC_API_KEY</span> secret, and leaves the spec as a downloadable artifact.</p>
-          <div class="gha-actions" id="ghaActions"></div>
-          <div class="code-block">
-            <button class="copy-btn" data-copy="code-gha">Copy</button>
-            <pre id="code-gha"></pre>
-          </div>
-          <p class="gha-hosted">Can't commit to the repo you want to analyze? <a href="https://github.com/nogaplab/ACDL/fork" class="external">Fork the ACDL repo</a>, add the same secret there, and run its <a href="https://github.com/nogaplab/ACDL/actions/workflows/acdl-extract.yml" class="external">ACDL extract</a> workflow with any public repository as the input.</p>
-        </div>
-
         <div class="result-foot">
           <div class="deliverable">
             <span class="deliverable-name">&lt;AgentName&gt;.acdl</span>
-            <span>The specification — one spec per structurally distinct prompt</span>
+            <span>The specification — one spec per structurally distinct prompt, run through the ACDL syntax checker</span>
           </div>
           <div class="deliverable">
             <span class="deliverable-name">extraction-report.md</span>
             <span>Evidence table: a <span class="code-inline">file:line</span> for every spec line, plus the uncertainties to check first</span>
           </div>
           <div class="deliverable">
-            <span class="deliverable-name">transcript.json</span>
-            <span>Every turn of the run, so any conclusion can be audited</span>
+            <span class="deliverable-name">&lt;AgentName&gt;.compact.acdl</span>
+            <span>Reader copy: the same spec with the citations removed</span>
+          </div>
+          <div class="deliverable">
+            <span class="deliverable-name">run log</span>
+            <span>A record of the run, so any conclusion can be audited</span>
           </div>
         </div>
       </div>
@@ -587,8 +555,8 @@
         </div>
         <div class="feature-card">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-          <h3>Never runs your code</h3>
-          <p>Read-only file access, scoped to the checkout. Nothing in the target is executed or modified — the deliverables land in a separate output directory.</p>
+          <h3>Reads, never edits</h3>
+          <p>The agent is instructed to only read the source, and each option limits what it can run or change. The deliverables land in a separate output directory.</p>
         </div>
         <div class="feature-card">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
@@ -632,250 +600,189 @@
   <p class="footer-contact">Contact: Noga Peleg Pelc &middot; <a href="mailto:pelegpelcnoga@gmail.com">pelegpelcnoga@gmail.com</a></p>
 </footer>
 
-  <!-- The workflow handed to visitors for their own repo. It lives in a
-       template element rather than a JS string so the ${{ }} expressions that
-       GitHub Actions needs survive verbatim. __TARGET__ is filled in from the
-       URL box. -->
-  <script id="ghaTemplate" type="text/template"># Extract the ACDL specification of this agent's context-creation process.
-# Source: __TARGET__
-#
-# Setup, once: Settings -> Secrets and variables -> Actions -> New repository
-# secret, named ANTHROPIC_API_KEY.
-#
-# Then: Actions -> ACDL extract -> Run workflow. The spec and the evidence
-# report come back as the "acdl-spec" artifact on the run.
-name: ACDL extract
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  extract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Check out this repository
-        uses: actions/checkout@v4
-        with:
-          path: repo
-
-      - name: Check out the ACDL toolchain
-        uses: actions/checkout@v4
-        with:
-          repository: nogaplab/ACDL
-          path: acdl
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - run: pip install anthropic
-
-      # Read-only over repo/, with the deliverables in out/ — outside the
-      # analyzed tree, so the run never reads its own output back as evidence.
-      - name: Extract the ACDL specification
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          python acdl/acdl-agent/acdl-agent.py \
-            --target repo \
-            -o out \
-            --model claude-opus-5 \
-            --effort high
-
-      - name: Upload the specification and report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: acdl-spec
-          path: out/
-          if-no-files-found: warn
-</script>
-
   <script>
     (function () {
       'use strict';
 
       var ACDL_CLONE = 'https://github.com/nogaplab/ACDL.git';
-      var WORKFLOW_PATH = '.github/workflows/acdl-extract.yml';
 
       var form = document.getElementById('urlForm');
       var input = document.getElementById('repoUrl');
       var errorEl = document.getElementById('urlError');
       var result = document.getElementById('result');
 
-      // Accepts the three forms people actually paste: an https:// URL copied
-      // from the browser (possibly deep inside a tree/blob view), the SSH
-      // remote, or a bare owner/name.
+      // Everything below ends up in a shell command, and ?repo= links can be
+      // written by anyone, so only plain characters get through.
+      var SAFE_HOST = /^[a-z0-9][a-z0-9.-]*(:\d+)?$/i;
+      var SAFE_SEGMENT = /^(?!-)(?!\.{1,2}$)[\w.~-]+$/;
+      var SAFE_REF = /^[\w.][\w.\/+@-]*$/;
+
+      // Hosts where a repository is always exactly owner/name. Elsewhere
+      // (GitLab subgroups) the owner part can be several segments deep.
+      var FLAT_HOST = /^(github\.com|bitbucket\.org|codeberg\.org)$/i;
+      var VIEW = /^(tree|blob|commit|commits|src)$/;
+
+      // Accepts what people actually paste: a URL copied from the browser
+      // (with or without https://, possibly deep inside a tree/blob view), the
+      // SSH remote, or a bare owner/name.
       function parseRepo(raw) {
-        var s = (raw || '').trim().replace(/\/+$/, '');
-        if (!s) return null;
+        var s = (raw || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+        var host, path, port = '', ssh = false, m;
 
-        var host, path, ssh = false, m;
-
-        if ((m = s.match(/^(?:ssh:\/\/)?git@([^:\/]+)[:\/](.+)$/))) {
+        if ((m = s.match(/^ssh:\/\/git@([^:\/]+)(?::(\d+))?\/(.+)$/))) {
+          host = m[1];
+          port = m[2] || '';
+          path = m[3];
+          ssh = true;
+        } else if ((m = s.match(/^git@([^:\/]+):(.+)$/))) {
           host = m[1];
           path = m[2];
           ssh = true;
         } else if ((m = s.match(/^https?:\/\/(?:[^@\/]+@)?([^\/]+)\/(.+)$/))) {
           host = m[1];
           path = m[2];
-        } else if (/^[\w.-]+\/[\w.-]+$/.test(s)) {
+        } else if ((m = s.match(/^([^\/:@]+\.[^\/:@]+)\/([^\/]+\/.+)$/))) {
+          host = m[1];
+          path = m[2];
+        } else if (/^[\w-]+\/[\w.-]+$/.test(s)) {
           host = 'github.com';
           path = s;
         } else {
           return null;
         }
 
-        path = path.replace(/\.git$/, '');
+        host = host.replace(/^www\./i, '');
+        var segs = path.split('/').filter(Boolean);
 
-        // Strip the web-UI suffixes (/tree/main/src, GitLab's /-/blob/...) and
-        // keep the ref they name.
-        var ref = '';
-        var deep = path.match(/^(.+?)\/(?:-\/)?(?:tree|blob|commit|commits|src)\/([^\/]+)/);
-        if (deep) {
-          path = deep[1];
-          ref = deep[2];
+        // Split the repository from the web-UI suffix: /tree/main/src,
+        // /issues/12, GitLab's /-/blob/...
+        var cut = segs.length, i;
+        if (FLAT_HOST.test(host)) {
+          cut = 2;
+        } else {
+          for (i = 2; i < segs.length; i++) {
+            if (segs[i] === '-' || VIEW.test(segs[i])) { cut = i; break; }
+          }
+        }
+        var view = segs.slice(cut);
+        segs = segs.slice(0, cut);
+        if (segs.length < 2) return null;
+        if (view[0] === '-') view.shift();
+
+        // Keep the ref the view names. Where a branch name ends and a file path
+        // begins is not decidable from the URL, so the first segment is taken
+        // and cloneLines() says so.
+        var ref = '', isCommit = false, maybeLonger = false;
+        if (VIEW.test(view[0] || '') && view[1]) {
+          var kind = view.shift();
+          isCommit = kind === 'commit';
+          if (kind === 'src' && /^(branch|tag|commit)$/.test(view[0]) && view[1]) {
+            isCommit = view.shift() === 'commit'; // Gitea: /src/branch/<name>
+          }
+          try { ref = decodeURIComponent(view[0]); } catch (e) { return null; }
+          isCommit = isCommit || /^[0-9a-f]{40}$/i.test(ref);
+          maybeLonger = !isCommit && view.length > 1;
+          if (!SAFE_REF.test(ref)) return null;
         }
 
-        var parts = path.split('/').filter(Boolean);
-        if (parts.length < 2) return null;
+        var name = segs.pop().replace(/\.git$/, '');
+        var owner = segs.join('/');
+        if (!SAFE_HOST.test(host) || !SAFE_SEGMENT.test(name) ||
+            !segs.every(function (seg) { return SAFE_SEGMENT.test(seg); })) {
+          return null;
+        }
 
-        var name = parts[parts.length - 1];
-        var owner = parts.slice(0, -1).join('/');
-        if (!/^[\w.-]+$/.test(name)) return null;
+        var slug = owner + '/' + name;
+        var isGitHub = /^github\.com$/i.test(host);
+        var cloneUrl = !ssh
+          ? 'https://' + host + '/' + slug + '.git'
+          : port
+            ? 'ssh://git@' + host + ':' + port + '/' + slug + '.git'
+            : 'git@' + host + ':' + slug + '.git';
 
         return {
           host: host,
           owner: owner,
           name: name,
+          // The checkout must not collide with the other directories the
+          // commands create, on case-insensitive filesystems either.
+          dir: /^(acdl-toolchain|out|\.venv)$/i.test(name) ? name + '-target' : name,
           ref: ref,
-          slug: owner + '/' + name,
-          isGitHub: /(^|\.)github\.com$/i.test(host),
-          cloneUrl: ssh
-            ? 'git@' + host + ':' + owner + '/' + name + '.git'
-            : 'https://' + host + '/' + owner + '/' + name + '.git'
+          isCommit: isCommit,
+          maybeLonger: maybeLonger,
+          slug: slug,
+          cloneUrl: cloneUrl,
+          // What ?repo= carries: short when that is unambiguous, otherwise
+          // enough to get the same host, protocol and ref back.
+          share: ssh ? cloneUrl
+            : ref ? 'https://' + host + '/' + slug + (isCommit ? '/commit/' : '/tree/') +
+                encodeURIComponent(ref)
+            : isGitHub ? slug
+            : 'https://' + host + '/' + slug
         };
       }
 
+      // On Windows the commands are for Git Bash, where python3 is usually the
+      // Microsoft Store stub and a venv has Scripts/ instead of bin/.
+      var IS_WINDOWS = /win/i.test(navigator.platform || '');
+
+      // Comments in these scripts avoid quotes, globs and redirects: zsh, the
+      // macOS default, does not treat # as a comment when a block is pasted.
       function cloneLines(repo) {
-        var branch = repo.ref ? ' --branch ' + repo.ref : '';
-        return [
-          '# 1. the repository to analyze',
-          'git clone --depth 1' + branch + ' ' + repo.cloneUrl + ' ' + repo.name,
+        var lines = (IS_WINDOWS ? ['# run this in Git Bash, not PowerShell', ''] : [])
+          .concat(['# 1. the repository to analyze']);
+        if (repo.isCommit) {
+          // --branch takes branches and tags only, so a commit needs a checkout.
+          lines.push(
+            'git clone ' + repo.cloneUrl + ' ' + repo.dir,
+            'git -C ' + repo.dir + ' checkout ' + repo.ref
+          );
+        } else {
+          if (repo.maybeLonger) {
+            lines.push('# if the branch name contains a slash, put the full name after --branch');
+          }
+          lines.push(
+            'git clone --depth 1' + (repo.ref ? ' --branch ' + repo.ref : '') + ' ' +
+            repo.cloneUrl + ' ' + repo.dir
+          );
+        }
+        return lines.concat([
           '',
           '# 2. the ACDL toolchain, alongside it',
-          'git clone --depth 1 ' + ACDL_CLONE + ' acdl',
+          'git clone --depth 1 ' + ACDL_CLONE + ' acdl-toolchain',
           ''
-        ];
+        ]);
       }
 
-      function claudeCodeScript(repo) {
+      // agent: empty for Claude Code, the default of acdl-extract.sh.
+      function agentScript(repo, agent) {
         return cloneLines(repo).concat([
-          '# 3. extract - reads ' + repo.name + '/, writes out/' + repo.name + '/',
-          'acdl/acdl-agent/acdl-extract.sh --target ' + repo.name + ' -o out/' + repo.name,
+          '# 3. extract - reads ' + repo.dir + '/, writes out/' + repo.dir + '/',
+          'bash acdl-toolchain/acdl-agent/acdl-extract.sh --target ' + repo.dir +
+            ' -o out/' + repo.dir + (agent ? ' --agent ' + agent : ''),
           '',
-          '# --dry-run prints the assembled prompt without spending anything'
+          '# add --dry-run to print the assembled prompt without spending anything'
         ]).join('\n');
       }
 
       function apiScript(repo) {
+        var python = IS_WINDOWS ? '.venv/Scripts/python' : '.venv/bin/python';
         return cloneLines(repo).concat([
-          '# 3. the runner needs the Anthropic SDK and a key',
-          'python3 -m venv .venv',
-          './.venv/bin/pip install anthropic',
-          'export ANTHROPIC_API_KEY=sk-ant-...',
+          '# 3. the runner needs the Anthropic SDK',
+          (IS_WINDOWS ? 'python' : 'python3') + ' -m venv .venv',
+          python + ' -m pip install anthropic',
           '',
-          '# 4. extract - reads ' + repo.name + '/, writes out/' + repo.name + '/',
-          './.venv/bin/python acdl/acdl-agent/acdl-agent.py \\',
-          '  --target ' + repo.name + ' \\',
-          '  -o out/' + repo.name + ' \\',
+          '# 4. set your own key first, if it is not set already:',
+          '#    export ANTHROPIC_API_KEY=sk-ant-your-key',
+          '',
+          '# 5. extract - reads ' + repo.dir + '/, writes out/' + repo.dir + '/',
+          python + ' acdl-toolchain/acdl-agent/acdl-agent.py \\',
+          '  --target ' + repo.dir + ' \\',
+          '  -o out/' + repo.dir + ' \\',
           '  --effort high',
           '',
-          '# --dry-run prints the assembled prompt without spending anything'
+          '# add --dry-run to print the assembled prompt without spending anything'
         ]).join('\n');
-      }
-
-      function workflowYaml(repo) {
-        return document
-          .getElementById('ghaTemplate')
-          .textContent.replace('__TARGET__', repo.slug)
-          .trim() + '\n';
-      }
-
-      var ICON_NEW =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>' +
-        '<polyline points="14 2 14 8 20 8"></polyline>' +
-        '<line x1="12" y1="18" x2="12" y2="12"></line>' +
-        '<line x1="9" y1="15" x2="15" y2="15"></line></svg>';
-      var ICON_KEY =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-        '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777z' +
-        'm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>';
-      var ICON_DOWN =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-        '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>' +
-        '<polyline points="7 10 12 15 17 10"></polyline>' +
-        '<line x1="12" y1="15" x2="12" y2="3"></line></svg>';
-
-      function link(href, icon, label) {
-        var a = document.createElement('a');
-        a.href = href;
-        a.target = '_blank';
-        a.rel = 'noopener';
-        a.innerHTML = icon + '<span></span>';
-        a.lastChild.textContent = label;
-        return a;
-      }
-
-      function renderGhaActions(repo, yaml) {
-        var box = document.getElementById('ghaActions');
-        box.innerHTML = '';
-
-        var stale = box.parentNode.querySelector('.gha-fallback');
-        if (stale) stale.remove();
-
-        if (repo.isGitHub) {
-          var base = 'https://github.com/' + repo.owner + '/' + repo.name;
-          // GitHub's new-file editor prefills from the query string, so this
-          // lands the visitor on a ready-to-commit workflow file.
-          var newFile =
-            base + '/new/' + (repo.ref || 'main') +
-            '?filename=' + encodeURIComponent(WORKFLOW_PATH) +
-            '&value=' + encodeURIComponent(yaml);
-
-          box.appendChild(link(newFile, ICON_NEW, 'Commit this workflow to ' + repo.name));
-          box.appendChild(link(
-            base + '/settings/secrets/actions/new',
-            ICON_KEY,
-            'Add the ANTHROPIC_API_KEY secret'
-          ));
-        } else {
-          var note = document.createElement('p');
-          note.className = 'gha-fallback';
-          note.textContent =
-            repo.host + ' is not GitHub, so there is nothing to link to - commit the ' +
-            'workflow yourself, or use one of the local commands above.';
-          box.parentNode.insertBefore(note, box);
-        }
-
-        var dl = document.createElement('button');
-        dl.type = 'button';
-        dl.innerHTML = ICON_DOWN + '<span>Download acdl-extract.yml</span>';
-        dl.addEventListener('click', function () {
-          var blob = new Blob([yaml], { type: 'text/yaml' });
-          var href = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = href;
-          a.download = 'acdl-extract.yml';
-          a.click();
-          setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
-        });
-        box.appendChild(dl);
       }
 
       function generate(raw) {
@@ -892,18 +799,17 @@ jobs:
         errorEl.hidden = true;
         document.getElementById('resultRepo').textContent =
           repo.slug + (repo.ref ? ' @ ' + repo.ref : '');
-        document.getElementById('code-cc').textContent = claudeCodeScript(repo);
+        document.getElementById('code-cc').textContent = agentScript(repo, '');
+        ['codex', 'gemini', 'opencode'].forEach(function (agent) {
+          document.getElementById('code-' + agent).textContent = agentScript(repo, agent);
+        });
         document.getElementById('code-api').textContent = apiScript(repo);
-
-        var yaml = workflowYaml(repo);
-        document.getElementById('code-gha').textContent = yaml;
-        renderGhaActions(repo, yaml);
 
         result.hidden = false;
 
-        // Shareable: extract.html?repo=owner/name reopens the same commands.
+        // Shareable: extract.html?repo=... reopens the same commands.
         var url = new URL(window.location.href);
-        url.searchParams.set('repo', repo.slug);
+        url.searchParams.set('repo', repo.share);
         history.replaceState(null, '', url);
 
         if (result.scrollIntoView) {
